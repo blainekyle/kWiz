@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
@@ -11,6 +12,8 @@ namespace kWiz.Core.Controls;
 
 public sealed class ExtensionRowViewModel
 {
+    private static readonly ConcurrentDictionary<Color, Brush> FrozenSwatchCache = new();
+
     public ExtensionRowViewModel(ExtensionStat stat)
     {
         Extension = stat.Extension;
@@ -19,9 +22,13 @@ public sealed class ExtensionRowViewModel
         PercentText = $"{stat.PercentOfTotal:F1}%";
         BarWidth = Math.Clamp(stat.PercentOfTotal / 100.0 * 80.0, 0.0, 80.0);
 
-        var brush = new SolidColorBrush(ExtensionColorPalette.GetColor(stat.Extension));
-        brush.Freeze();
-        SwatchBrush = brush;
+        Color color = ExtensionColorPalette.GetColor(stat.Extension);
+        SwatchBrush = FrozenSwatchCache.GetOrAdd(color, static c =>
+        {
+            var b = new SolidColorBrush(c);
+            b.Freeze();
+            return b;
+        });
     }
 
     public string Extension { get; }
@@ -50,7 +57,13 @@ public partial class ExtensionBreakdownControl : UserControl
             return;
         }
 
-        ExtListView.ItemsSource = stats.Select(s => new ExtensionRowViewModel(s)).ToList();
+        var rows = new List<ExtensionRowViewModel>(stats.Count);
+        for (int i = 0; i < stats.Count; i++)
+        {
+            rows.Add(new ExtensionRowViewModel(stats[i]));
+        }
+
+        ExtListView.ItemsSource = rows;
     }
 
     private void ExtListView_SelectionChanged(object sender, SelectionChangedEventArgs e)

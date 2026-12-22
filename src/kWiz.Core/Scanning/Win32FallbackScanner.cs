@@ -165,7 +165,10 @@ public sealed class Win32FallbackScanner
                             }
                         }
 
-                        item.Node.Children = children;
+                        if (children.Count > 0)
+                        {
+                            item.Node.Children = children;
+                        }
 
                         long now = Environment.TickCount64;
                         long prev = Volatile.Read(ref lastProgressTick);

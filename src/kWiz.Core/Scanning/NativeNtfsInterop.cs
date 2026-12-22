@@ -12,10 +12,14 @@ internal static class NativeNtfsInterop
     public const uint FILE_SHARE_WRITE = 0x00000002;
     public const uint FILE_SHARE_DELETE = 0x00000004;
     public const uint OPEN_EXISTING = 3;
+
     public const uint FILE_FLAG_BACKUP_SEMANTICS = 0x02000000;
+    public const uint FILE_FLAG_SEQUENTIAL_SCAN = 0x08000000;
+    public const uint FILE_FLAG_NO_BUFFERING = 0x20000000;
 
     public const uint FSCTL_GET_NTFS_VOLUME_DATA = 0x00090064;
     public const uint FSCTL_GET_NTFS_FILE_RECORD = 0x00090068;
+    public const uint IOCTL_STORAGE_QUERY_PROPERTY = 0x002D1400;
 
     public const uint TOKEN_ADJUST_PRIVILEGES = 0x0020;
     public const uint TOKEN_QUERY = 0x0008;
@@ -44,6 +48,23 @@ internal static class NativeNtfsInterop
     public struct NTFS_FILE_RECORD_INPUT_BUFFER
     {
         public long FileReferenceNumber;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct STORAGE_PROPERTY_QUERY
+    {
+        public int PropertyId;
+        public int QueryType;
+        public int AdditionalParameters;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct DEVICE_SEEK_PENALTY_DESCRIPTOR
+    {
+        public uint Version;
+        public uint Size;
+        [MarshalAs(UnmanagedType.U1)]
+        public bool IncursSeekPenalty;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -112,6 +133,17 @@ internal static class NativeNtfsInterop
         IntPtr lpOverlapped);
 
     [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern bool DeviceIoControl(
+        SafeFileHandle hDevice,
+        uint dwIoControlCode,
+        ref STORAGE_PROPERTY_QUERY lpInBuffer,
+        int nInBufferSize,
+        out DEVICE_SEEK_PENALTY_DESCRIPTOR lpOutBuffer,
+        int nOutBufferSize,
+        out uint lpBytesReturned,
+        IntPtr lpOverlapped);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
     public static extern bool SetFilePointerEx(
         SafeFileHandle hFile,
         long liDistanceToMove,
@@ -122,6 +154,14 @@ internal static class NativeNtfsInterop
     public static extern bool ReadFile(
         SafeFileHandle hFile,
         byte[] lpBuffer,
+        int nNumberOfBytesToRead,
+        out int lpNumberOfBytesRead,
+        IntPtr lpOverlapped);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static unsafe extern bool ReadFile(
+        SafeFileHandle hFile,
+        void* lpBuffer,
         int nNumberOfBytesToRead,
         out int lpNumberOfBytesRead,
         IntPtr lpOverlapped);
@@ -154,6 +194,37 @@ internal static class NativeNtfsInterop
         int BufferLength,
         IntPtr PreviousState,
         IntPtr ReturnLength);
+
+    public static bool QueryIncursSeekPenalty(SafeFileHandle volumeHandle)
+    {
+        try
+        {
+            var query = new STORAGE_PROPERTY_QUERY
+            {
+                PropertyId = 7, // StorageDeviceSeekPenaltyProperty
+                QueryType = 0   // PropertyStandardQuery
+            };
+
+            if (DeviceIoControl(
+                volumeHandle,
+                IOCTL_STORAGE_QUERY_PROPERTY,
+                ref query,
+                Marshal.SizeOf<STORAGE_PROPERTY_QUERY>(),
+                out DEVICE_SEEK_PENALTY_DESCRIPTOR desc,
+                Marshal.SizeOf<DEVICE_SEEK_PENALTY_DESCRIPTOR>(),
+                out _,
+                IntPtr.Zero))
+            {
+                return desc.IncursSeekPenalty;
+            }
+        }
+        catch
+        {
+            // Default to SSD/non-rotational behavior when virtualized or unsupported.
+        }
+
+        return false;
+    }
 
     public static void TryEnableVolumePrivileges()
     {

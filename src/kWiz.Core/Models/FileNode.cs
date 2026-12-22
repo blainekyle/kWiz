@@ -9,6 +9,9 @@ namespace kWiz.Core.Models;
 
 public sealed class FileNode : INotifyPropertyChanged
 {
+    internal static readonly List<FileNode> SharedEmptyChildren = new(0);
+
+    private List<FileNode>? _children;
     private string? _cachedFullPath;
     private bool _isChecked;
 
@@ -28,7 +31,17 @@ public sealed class FileNode : INotifyPropertyChanged
 
     public FileAttributes Attributes { get; set; }
 
-    public List<FileNode> Children { get; set; } = new();
+    /// <summary>
+    /// Child nodes list. Leaf files and empty folders share a zero-allocation singleton empty list
+    /// unless populated, saving millions of List allocations on large drives.
+    /// </summary>
+    public List<FileNode> Children
+    {
+        get => _children ?? SharedEmptyChildren;
+        set => _children = value;
+    }
+
+    internal bool HasAllocatedChildrenList => _children is not null && !ReferenceEquals(_children, SharedEmptyChildren);
 
     [JsonIgnore]
     public FileNode? Parent { get; set; }
@@ -153,9 +166,10 @@ public sealed class FileNode : INotifyPropertyChanged
         {
             FileNode current = stack.Pop();
             current._cachedFullPath = null;
-            for (int i = 0; i < current.Children.Count; i++)
+            List<FileNode> children = current.Children;
+            for (int i = 0; i < children.Count; i++)
             {
-                stack.Push(current.Children[i]);
+                stack.Push(children[i]);
             }
         }
     }
@@ -167,9 +181,10 @@ public sealed class FileNode : INotifyPropertyChanged
         while (stack.Count > 0)
         {
             FileNode current = stack.Pop();
-            for (int i = 0; i < current.Children.Count; i++)
+            List<FileNode> children = current.Children;
+            for (int i = 0; i < children.Count; i++)
             {
-                FileNode child = current.Children[i];
+                FileNode child = children[i];
                 child.Parent = current;
                 stack.Push(child);
             }
@@ -204,9 +219,10 @@ public sealed class FileNode : INotifyPropertyChanged
 
             if (node.IsDirectory && normalizedTarget.StartsWith(currentPath, StringComparison.OrdinalIgnoreCase))
             {
-                for (int i = 0; i < node.Children.Count; i++)
+                List<FileNode> children = node.Children;
+                for (int i = 0; i < children.Count; i++)
                 {
-                    stack.Push(node.Children[i]);
+                    stack.Push(children[i]);
                 }
             }
         }

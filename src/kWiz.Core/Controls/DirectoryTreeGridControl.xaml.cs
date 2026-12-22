@@ -118,7 +118,7 @@ public partial class DirectoryTreeGridControl : UserControl
 
     public FileNode? SelectedNode => (TreeListView.SelectedItem as FlatTreeRowViewModel)?.Node;
 
-    public void SetRoot(FileNode? root)
+    public void SetRoot(FileNode? root, bool scanTreeForPreChecked = false)
     {
         _root = root;
         _visibleRows.Clear();
@@ -130,8 +130,10 @@ public partial class DirectoryTreeGridControl : UserControl
             return;
         }
 
-        // Collect any pre-checked nodes in tree
-        SyncCheckedSetFromTree(root);
+        if (scanTreeForPreChecked)
+        {
+            SyncCheckedSetFromTree(root);
+        }
 
         var rootVm = new FlatTreeRowViewModel(root, 0) { IsExpanded = true };
         _visibleRows.Add(rootVm);

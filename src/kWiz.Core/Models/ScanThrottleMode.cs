@@ -36,17 +36,33 @@ public static class ScanThrottleResolver
         };
     }
 
-    public static int GetMftReadBufferBytes(ScanThrottleMode mode, int bytesPerCluster)
+    public static int GetMftIoWorkerCount(ScanThrottleMode mode, bool incursSeekPenalty)
+    {
+        if (mode == ScanThrottleMode.Low || incursSeekPenalty)
+        {
+            return 1;
+        }
+
+        int cores = Math.Max(1, Environment.ProcessorCount);
+        return mode switch
+        {
+            ScanThrottleMode.Fast => Math.Clamp(cores, 4, 12),
+            ScanThrottleMode.Balanced => Math.Clamp(cores / 3, 2, 4),
+            _ => 1
+        };
+    }
+
+    public static int GetMftReadBufferBytes(ScanThrottleMode mode, int bytesPerCluster, bool incursSeekPenalty = false)
     {
         int target = mode switch
         {
-            ScanThrottleMode.Fast => 4 * 1024 * 1024,
+            ScanThrottleMode.Fast => incursSeekPenalty ? 8 * 1024 * 1024 : 4 * 1024 * 1024,
             ScanThrottleMode.Balanced => 1 * 1024 * 1024,
             ScanThrottleMode.Low => 256 * 1024,
-            _ => 1024 * 1024
+            _ => 2 * 1024 * 1024
         };
 
-        int cluster = Math.Max(4096, bytesPerCluster);
-        return Math.Max(cluster, (target / cluster) * cluster);
+        int alignment = Math.Max(4096, bytesPerCluster);
+        return Math.Max(alignment, (target / alignment) * alignment);
     }
 }

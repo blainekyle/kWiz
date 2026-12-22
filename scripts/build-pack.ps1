@@ -45,7 +45,23 @@ $ResolvedOut = if ([System.IO.Path]::IsPathRooted($OutputDir)) {
 
 $StagingDir = Join-Path $ResolvedOut '_publish_staging'
 if (Test-Path $ResolvedOut) {
-    Remove-Item -Path $ResolvedOut -Recurse -Force
+    Get-ChildItem -Path $ResolvedOut -Force | Where-Object { $_.Name -ne '_publish_staging' } | ForEach-Object {
+        $Item = $_
+        try {
+            Remove-Item -Path $Item.FullName -Recurse -Force -ErrorAction Stop
+        } catch {
+            if ($Item.Extension -eq '.exe') {
+                $BackupName = "$($Item.BaseName).running.$([Guid]::NewGuid().ToString('N').Substring(0,6)).old"
+                Rename-Item -Path $Item.FullName -NewName $BackupName -ErrorAction Stop
+                Write-Warning "[kWiz] Existing '$($Item.Name)' is currently running; renamed running image to '$BackupName' so the new binary can be placed."
+            } else {
+                throw
+            }
+        }
+    }
+}
+if (Test-Path $StagingDir) {
+    Remove-Item -Path $StagingDir -Recurse -Force
 }
 New-Item -ItemType Directory -Path $StagingDir -Force | Out-Null
 
@@ -103,7 +119,7 @@ $ChecksumFile = Join-Path $ResolvedOut 'checksums.sha256'
 $Lines = New-Object System.Collections.Generic.List[string]
 
 Get-ChildItem -Path $ResolvedOut -File |
-    Where-Object { $_.Name -ne 'checksums.sha256' } |
+    Where-Object { $_.Name -ne 'checksums.sha256' -and $_.Extension -ne '.old' } |
     Sort-Object Name |
     ForEach-Object {
         $Hash = (Get-FileHash -Path $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()

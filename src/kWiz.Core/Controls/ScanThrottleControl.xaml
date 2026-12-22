@@ -8,7 +8,7 @@
                    VerticalAlignment="Center"
                    Margin="0,0,6,0" />
         <ComboBox x:Name="ThrottleCombo"
-                  Width="98"
+                  Width="90"
                   Height="26"
                   FontSize="12"
                   VerticalContentAlignment="Center"

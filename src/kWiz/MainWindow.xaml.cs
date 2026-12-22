@@ -84,16 +84,18 @@ public partial class MainWindow : Window
         {
             ElevationBadge.Background = new SolidColorBrush(Color.FromRgb(6, 78, 59));
             ElevationBadge.BorderBrush = new SolidColorBrush(Color.FromRgb(16, 185, 129));
+            ElevationBadge.ToolTip = "Running with Administrator privileges — direct NTFS $MFT engine active.";
             ElevationBadgeText.Foreground = new SolidColorBrush(Color.FromRgb(167, 243, 208));
-            ElevationBadgeText.Text = "Elevated ($MFT Turbo Ready)";
+            ElevationBadgeText.Text = "Elevated ($MFT)";
             ElevateButton.Visibility = Visibility.Collapsed;
         }
         else
         {
             ElevationBadge.Background = new SolidColorBrush(Color.FromRgb(69, 26, 3));
             ElevationBadge.BorderBrush = new SolidColorBrush(Color.FromRgb(245, 158, 11));
+            ElevationBadge.ToolTip = "Running without elevation — using Win32 directory enumeration fallback.";
             ElevationBadgeText.Foreground = new SolidColorBrush(Color.FromRgb(253, 230, 138));
-            ElevationBadgeText.Text = "Standard User (Win32 Fallback)";
+            ElevationBadgeText.Text = "Fallback Mode";
             ElevateButton.Visibility = Visibility.Visible;
         }
     }
@@ -646,7 +648,7 @@ public partial class MainWindow : Window
         RecycleButton.IsEnabled = !busy;
         PermanentDeleteButton.IsEnabled = !busy;
         CancelScanButton.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
-        OperationProgressBar.Visibility = busy ? Visibility.Visible : Visibility.Hidden;
+        OperationProgressBar.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         if (busy)
         {
             OperationProgressBar.IsIndeterminate = true;

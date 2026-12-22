@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using kWiz.Core.Cli;
+using kWiz.Core.Controls;
 using kWiz.Core.Formatting;
 using kWiz.Core.Models;
 using kWiz.Core.Scanning;
@@ -67,6 +68,17 @@ public partial class App : Application
             ConsoleAttachmentHelper.DetachConsole();
             Shutdown(exitCode);
             return;
+        }
+
+        if (!DiskScannerService.IsElevated)
+        {
+            ElevationPromptOutcome choice = ElevationPromptWindow.ShowPrompt("kWiz", e.Args);
+            if (choice != ElevationPromptOutcome.ContinueFallback)
+            {
+                ConsoleAttachmentHelper.DetachConsole();
+                Shutdown(ExitCodes.Success);
+                return;
+            }
         }
 
         ShutdownMode = ShutdownMode.OnMainWindowClose;

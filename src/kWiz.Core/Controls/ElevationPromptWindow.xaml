@@ -1,0 +1,73 @@
+<Window x:Class="kWiz.Core.Controls.ElevationPromptWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Administrator Privileges Recommended"
+        Width="490"
+        SizeToContent="Height"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen"
+        Background="#0F172A"
+        Foreground="#F8FAFC">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="pack://application:,,,/kWiz.Core;component/Themes/CoreTheme.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <Border Margin="18"
+            Background="#1E293B"
+            BorderBrush="#334155"
+            BorderThickness="1"
+            CornerRadius="8"
+            Padding="22,20">
+        <StackPanel>
+            <TextBlock x:Name="HeaderTextBlock"
+                       Text="Relaunch as Administrator?"
+                       FontSize="18"
+                       FontWeight="Bold"
+                       Foreground="#F8FAFC"
+                       Margin="0,0,0,8" />
+
+            <TextBlock x:Name="BodyTextBlock"
+                       Text="Direct NTFS $MFT scanning requires Administrator privileges to analyze entire drives at full hardware speed. Running without elevation uses standard Win32 directory enumeration, which is significantly slower."
+                       FontSize="13"
+                       Foreground="#CBD5E1"
+                       LineHeight="19"
+                       TextWrapping="Wrap"
+                       Margin="0,0,0,14" />
+
+            <Border x:Name="UacWarningBanner"
+                    Visibility="Collapsed"
+                    Background="#451A03"
+                    BorderBrush="#F59E0B"
+                    BorderThickness="1"
+                    CornerRadius="4"
+                    Padding="10,7"
+                    Margin="0,0,0,14">
+                <TextBlock x:Name="UacWarningText"
+                           Text="UAC elevation prompt was cancelled. Click Relaunch to try again, or choose Fallback Mode below."
+                           Foreground="#FDE68A"
+                           FontSize="12"
+                           TextWrapping="Wrap" />
+            </Border>
+
+            <Button x:Name="RelaunchAdminButton"
+                    Content="Relaunch as Administrator (Recommended — Fast $MFT)"
+                    Style="{StaticResource KwizPrimaryButtonStyle}"
+                    IsDefault="True"
+                    Height="38"
+                    FontSize="13"
+                    Click="RelaunchAdminButton_Click" />
+
+            <Button x:Name="FallbackButton"
+                    Content="Run in Fallback Mode (Slower Win32 Enumeration)"
+                    Style="{StaticResource KwizButtonStyle}"
+                    Height="34"
+                    FontSize="12.5"
+                    Margin="0,10,0,0"
+                    Click="FallbackButton_Click" />
+        </StackPanel>
+    </Border>
+</Window>

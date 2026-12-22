@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
 using kWiz.Core.Cli;
+using kWiz.Core.Controls;
 using kWiz.Core.Extensibility;
 using kWiz.Core.Formatting;
 using kWiz.Core.Models;
@@ -25,6 +26,7 @@ public partial class MainWindow : Window
     private readonly TrayProgressService _trayService = new("kWiz");
     private CancellationTokenSource? _activeCts;
     private ScanResult? _currentScan;
+    private long _snapshotPopupClosedTick;
 
     private sealed class DriveComboEntry
     {
@@ -37,6 +39,9 @@ public partial class MainWindow : Window
     {
         _startupOptions = startupOptions;
         InitializeComponent();
+
+        WindowChromeHelper.Attach(this, OuterWindowBorder, TitleBarBorder, MaximizeGlyphPath, MaximizeWindowButton);
+        SnapshotMenuPopup.Closed += (_, _) => _snapshotPopupClosedTick = Environment.TickCount64;
 
         ThrottleSelector.SelectedThrottle = startupOptions.ThrottleOverride ?? ScanThrottleResolver.ResolveDefault();
         ConfigureElevationHeader();
@@ -641,6 +646,38 @@ public partial class MainWindow : Window
 
     private void TreemapZoomOut_Click(object sender, RoutedEventArgs e) => Treemap.ZoomOutOneLevel();
     private void TreemapResetZoom_Click(object sender, RoutedEventArgs e) => Treemap.ResetZoom();
+
+    private void SnapshotMenuButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (Environment.TickCount64 - _snapshotPopupClosedTick < 180)
+        {
+            return;
+        }
+
+        SnapshotMenuPopup.IsOpen = !SnapshotMenuPopup.IsOpen;
+    }
+
+    private void MenuLoadSnapshot_Click(object sender, RoutedEventArgs e)
+    {
+        SnapshotMenuPopup.IsOpen = false;
+        LoadSnapshot_Click(sender, e);
+    }
+
+    private void MenuExportSnapshot_Click(object sender, RoutedEventArgs e)
+    {
+        SnapshotMenuPopup.IsOpen = false;
+        ExportSnapshot_Click(sender, e);
+    }
+
+    private void MenuExportCsv_Click(object sender, RoutedEventArgs e)
+    {
+        SnapshotMenuPopup.IsOpen = false;
+        ExportCsv_Click(sender, e);
+    }
+
+    private void MinimizeWindow_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
+    private void MaximizeWindow_Click(object sender, RoutedEventArgs e) => WindowChromeHelper.ToggleMaximize(this);
+    private void CloseWindow_Click(object sender, RoutedEventArgs e) => Close();
 
     private void SetBusyUi(bool busy, string? message = null)
     {

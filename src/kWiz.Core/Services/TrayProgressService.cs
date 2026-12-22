@@ -1,0 +1,308 @@
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+using kWiz.Core.Formatting;
+
+namespace kWiz.Core.Services;
+
+public enum TrayBalloonLevel
+{
+    Info = 0,
+    Warning = 1,
+    Error = 2
+}
+
+/// <summary>
+/// Manages a Windows System Tray NotifyIcon with dynamic progress rendering,
+/// live MB/s and ETA tooltip updates, and completion balloon notifications.
+/// </summary>
+public sealed class TrayProgressService : IDisposable
+{
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool DestroyIcon(IntPtr hIcon);
+
+    private readonly string _appTitle;
+    private NotifyIcon? _notifyIcon;
+    private Icon? _currentCustomIcon;
+    private IntPtr _currentHIcon = IntPtr.Zero;
+    private bool _disposed;
+
+    public event EventHandler? RestoreRequested;
+    public event EventHandler? ExitRequested;
+
+    public TrayProgressService(string appTitle = "kWiz")
+    {
+        _appTitle = string.IsNullOrWhiteSpace(appTitle) ? "kWiz" : appTitle;
+    }
+
+    public bool IsVisible => _notifyIcon?.Visible == true;
+
+    public void Show(string initialStatus = "Ready")
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            EnsureInitialized();
+            if (_notifyIcon is not null)
+            {
+                SetSafeTooltip($"{_appTitle} - {initialStatus}");
+                RenderIcon(null);
+                _notifyIcon.Visible = true;
+            }
+        }
+        catch
+        {
+            // Gracefully tolerate non-interactive Session 0 headless execution where Explorer tray is absent.
+        }
+    }
+
+    public void Hide()
+    {
+        if (_notifyIcon is not null)
+        {
+            try
+            {
+                _notifyIcon.Visible = false;
+            }
+            catch
+            {
+                // Ignore shell handle teardown errors.
+            }
+        }
+    }
+
+    public void UpdateProgress(
+        double? percent,
+        string phaseLabel,
+        double? bytesPerSecond = null,
+        TimeSpan? eta = null)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            EnsureInitialized();
+            if (_notifyIcon is null)
+            {
+                return;
+            }
+
+            if (!_notifyIcon.Visible)
+            {
+                _notifyIcon.Visible = true;
+            }
+
+            string pctPart = percent.HasValue ? $"{Math.Clamp(percent.Value, 0, 100):F0}%" : "...";
+            string speedPart = bytesPerSecond.HasValue && bytesPerSecond.Value > 0
+                ? $" {ByteFormatter.FormatSpeed(bytesPerSecond.Value)}"
+                : string.Empty;
+            string etaPart = eta.HasValue && eta.Value > TimeSpan.Zero
+                ? $" ETA {ByteFormatter.FormatEta(eta)}"
+                : string.Empty;
+
+            // NotifyIcon.Text enforces a 63-character limit on legacy WinForms setter
+            string concise = $"{_appTitle}: {pctPart}{speedPart}{etaPart} ({phaseLabel})";
+            SetSafeTooltip(concise);
+            RenderIcon(percent);
+        }
+        catch
+        {
+            // Tolerate Session 0 or explorer restart.
+        }
+    }
+
+    public void ShowBalloon(
+        string title,
+        string message,
+        TrayBalloonLevel level = TrayBalloonLevel.Info,
+        int timeoutMs = 4000)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            EnsureInitialized();
+            if (_notifyIcon is null)
+            {
+                return;
+            }
+
+            if (!_notifyIcon.Visible)
+            {
+                _notifyIcon.Visible = true;
+            }
+
+            ToolTipIcon icon = level switch
+            {
+                TrayBalloonLevel.Warning => ToolTipIcon.Warning,
+                TrayBalloonLevel.Error => ToolTipIcon.Error,
+                _ => ToolTipIcon.Info
+            };
+
+            string safeTitle = string.IsNullOrWhiteSpace(title) ? _appTitle : title;
+            string safeBody = string.IsNullOrWhiteSpace(message) ? "Operation complete." : message;
+            _notifyIcon.ShowBalloonTip(timeoutMs, safeTitle, safeBody, icon);
+        }
+        catch
+        {
+            // Ignore shell notification failures in non-interactive sessions.
+        }
+    }
+
+    private void EnsureInitialized()
+    {
+        if (_notifyIcon is not null)
+        {
+            return;
+        }
+
+        var menu = new ContextMenuStrip();
+        var restoreItem = new ToolStripMenuItem("Open / Restore Window");
+        restoreItem.Click += (_, _) => RestoreRequested?.Invoke(this, EventArgs.Empty);
+
+        var exitItem = new ToolStripMenuItem("Exit");
+        exitItem.Click += (_, _) => ExitRequested?.Invoke(this, EventArgs.Empty);
+
+        menu.Items.Add(restoreItem);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(exitItem);
+
+        _notifyIcon = new NotifyIcon
+        {
+            ContextMenuStrip = menu,
+            Icon = SystemIcons.Application,
+            Visible = false
+        };
+
+        _notifyIcon.DoubleClick += (_, _) => RestoreRequested?.Invoke(this, EventArgs.Empty);
+        _notifyIcon.BalloonTipClicked += (_, _) => RestoreRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void SetSafeTooltip(string text)
+    {
+        if (_notifyIcon is null)
+        {
+            return;
+        }
+
+        if (text.Length > 62)
+        {
+            text = text.Substring(0, 59) + "...";
+        }
+
+        _notifyIcon.Text = text;
+    }
+
+    private void RenderIcon(double? percent)
+    {
+        if (_notifyIcon is null)
+        {
+            return;
+        }
+
+        using var bmp = new Bitmap(32, 32);
+        using (Graphics g = Graphics.FromImage(bmp))
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            g.Clear(Color.Transparent);
+
+            using var bgBrush = new SolidBrush(Color.FromArgb(245, 15, 23, 42));
+            g.FillEllipse(bgBrush, 1, 1, 29, 29);
+
+            using var trackPen = new Pen(Color.FromArgb(180, 51, 65, 85), 3.5f);
+            g.DrawEllipse(trackPen, 3, 3, 25, 25);
+
+            if (percent.HasValue)
+            {
+                float clamped = (float)Math.Clamp(percent.Value, 0.0, 100.0);
+                float sweep = clamped / 100f * 360f;
+                Color arcColor = clamped >= 99.5f
+                    ? Color.FromArgb(34, 197, 94)
+                    : Color.FromArgb(56, 189, 248);
+
+                using var progressPen = new Pen(arcColor, 3.5f);
+                g.DrawArc(progressPen, 3, 3, 25, 25, -90f, sweep);
+
+                string label = clamped >= 100f ? "OK" : $"{(int)Math.Round(clamped)}";
+                using var font = new Font("Segoe UI", label.Length > 2 ? 7.5f : 8.5f, FontStyle.Bold, GraphicsUnit.Point);
+                using var textBrush = new SolidBrush(Color.White);
+                SizeF size = g.MeasureString(label, font);
+                g.DrawString(label, font, textBrush, (32 - size.Width) / 2f, (32 - size.Height) / 2f);
+            }
+            else
+            {
+                using var accentPen = new Pen(Color.FromArgb(56, 189, 248), 3.5f);
+                g.DrawArc(accentPen, 3, 3, 25, 25, -45f, 220f);
+
+                using var font = new Font("Segoe UI", 9.5f, FontStyle.Bold, GraphicsUnit.Point);
+                using var textBrush = new SolidBrush(Color.FromArgb(56, 189, 248));
+                SizeF size = g.MeasureString("k", font);
+                g.DrawString("k", font, textBrush, (32 - size.Width) / 2f, (32 - size.Height) / 2f);
+            }
+        }
+
+        IntPtr newHIcon = bmp.GetHicon();
+        var newIcon = Icon.FromHandle(newHIcon);
+        _notifyIcon.Icon = newIcon;
+
+        ReleasePreviousIcon();
+        _currentCustomIcon = newIcon;
+        _currentHIcon = newHIcon;
+    }
+
+    private void ReleasePreviousIcon()
+    {
+        if (_currentCustomIcon is not null)
+        {
+            _currentCustomIcon.Dispose();
+            _currentCustomIcon = null;
+        }
+
+        if (_currentHIcon != IntPtr.Zero)
+        {
+            DestroyIcon(_currentHIcon);
+            _currentHIcon = IntPtr.Zero;
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        if (_notifyIcon is not null)
+        {
+            try
+            {
+                _notifyIcon.Visible = false;
+                _notifyIcon.ContextMenuStrip?.Dispose();
+                _notifyIcon.Dispose();
+            }
+            catch
+            {
+                // Ignore shutdown cleanup errors.
+            }
+
+            _notifyIcon = null;
+        }
+
+        ReleasePreviousIcon();
+    }
+}

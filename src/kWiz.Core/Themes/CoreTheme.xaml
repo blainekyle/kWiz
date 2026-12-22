@@ -1,0 +1,71 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <SolidColorBrush x:Key="KwizBgPrimary" Color="#0F172A" />
+    <SolidColorBrush x:Key="KwizBgSurface" Color="#1E293B" />
+    <SolidColorBrush x:Key="KwizBgElevated" Color="#273549" />
+    <SolidColorBrush x:Key="KwizBorderBrush" Color="#334155" />
+    <SolidColorBrush x:Key="KwizTextPrimary" Color="#F8FAFC" />
+    <SolidColorBrush x:Key="KwizTextSecondary" Color="#94A3B8" />
+    <SolidColorBrush x:Key="KwizAccentBrush" Color="#38BDF8" />
+    <SolidColorBrush x:Key="KwizAccentDarkBrush" Color="#0284C7" />
+    <SolidColorBrush x:Key="KwizDangerBrush" Color="#EF4444" />
+    <SolidColorBrush x:Key="KwizWarningBrush" Color="#F59E0B" />
+    <SolidColorBrush x:Key="KwizSuccessBrush" Color="#22C55E" />
+
+    <Style x:Key="KwizButtonStyle" TargetType="Button">
+        <Setter Property="Background" Value="#273549" />
+        <Setter Property="Foreground" Value="#F8FAFC" />
+        <Setter Property="BorderBrush" Value="#475569" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Padding" Value="12,5" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="4"
+                            Padding="{TemplateBinding Padding}">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="#334155" />
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="#38BDF8" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="#1E293B" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.45" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="KwizPrimaryButtonStyle" TargetType="Button" BasedOn="{StaticResource KwizButtonStyle}">
+        <Setter Property="Background" Value="#0284C7" />
+        <Setter Property="BorderBrush" Value="#38BDF8" />
+        <Setter Property="Foreground" Value="#FFFFFF" />
+    </Style>
+
+    <Style x:Key="KwizDangerButtonStyle" TargetType="Button" BasedOn="{StaticResource KwizButtonStyle}">
+        <Setter Property="Background" Value="#991B1B" />
+        <Setter Property="BorderBrush" Value="#EF4444" />
+        <Setter Property="Foreground" Value="#FFFFFF" />
+    </Style>
+
+    <Style x:Key="KwizWarningButtonStyle" TargetType="Button" BasedOn="{StaticResource KwizButtonStyle}">
+        <Setter Property="Background" Value="#B45309" />
+        <Setter Property="BorderBrush" Value="#F59E0B" />
+        <Setter Property="Foreground" Value="#FFFFFF" />
+    </Style>
+
+</ResourceDictionary>

@@ -1,0 +1,35 @@
+## Ignore Visual Studio / .NET build outputs and temporary files
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+[Aa][Rr][Mm]/
+[Aa][Rr][Mm]64/
+bld/
+[Bb]in/
+[Oo]bj/
+[Ll]og/
+[Ll]ogs/
+[Dd]ist/
+publish/
+artifacts/
+
+# Visual Studio / Rider / VS Code user state
+.vs/
+.idea/
+.vscode/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Test results & coverage
+TestResults/
+coverage*.json
+coverage*.xml
+
+# OS / runtime artifacts
+Thumbs.db
+Desktop.ini
+*.tmp
+*.bak

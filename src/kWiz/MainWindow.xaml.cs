@@ -24,6 +24,7 @@ public partial class MainWindow : Window
     private readonly CommandLineOptions _startupOptions;
     private readonly DiskScannerService _scanner = new();
     private readonly TrayProgressService _trayService = new("kWiz");
+    private readonly NodeContextMenuController _contextMenu;
     private CancellationTokenSource? _activeCts;
     private ScanResult? _currentScan;
     private long _snapshotPopupClosedTick;
@@ -42,6 +43,10 @@ public partial class MainWindow : Window
 
         WindowChromeHelper.Attach(this, OuterWindowBorder, TitleBarBorder, MaximizeGlyphPath, MaximizeWindowButton);
         SnapshotMenuPopup.Closed += (_, _) => _snapshotPopupClosedTick = Environment.TickCount64;
+        _contextMenu = new NodeContextMenuController(
+            this,
+            CompileDirectoryFlyoutOptions,
+            msg => Dispatcher.InvokeAsync(() => StatusTextBlock.Text = msg));
 
         ThrottleSelector.SelectedThrottle = startupOptions.ThrottleOverride ?? ScanThrottleResolver.ResolveDefault();
         ConfigureElevationHeader();
@@ -54,6 +59,7 @@ public partial class MainWindow : Window
         Loaded += MainWindow_Loaded;
         Closed += (_, _) =>
         {
+            _contextMenu.Dispose();
             _activeCts?.Cancel();
             _trayService.Dispose();
         };
@@ -173,6 +179,97 @@ public partial class MainWindow : Window
         {
             Treemap.HighlightedExtension = ext;
         };
+
+        TreeGrid.NodeRightClicked += (_, node) =>
+        {
+            _contextMenu.ShowForNode(node, TreeGrid);
+        };
+
+        Treemap.NodeRightClicked += (_, node) =>
+        {
+            _contextMenu.ShowForNode(node, Treemap);
+        };
+    }
+
+    private IReadOnlyList<ContextFlyoutOption> CompileDirectoryFlyoutOptions(
+        DirectoryProbeContext probe,
+        CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        FileNode dir = probe.Node;
+        var list = new List<ContextFlyoutOption>(10)
+        {
+            new()
+            {
+                Label = "Open Folder in Explorer",
+                IsEnabled = probe.ExistsOnDisk,
+                Execute = () => StandardFileActionService.OpenInExplorer(dir)
+            },
+            new()
+            {
+                Label = $"Open in {probe.DetectedTerminalDisplayName ?? "PowerShell"}",
+                IsEnabled = probe.ExistsOnDisk,
+                Execute = () => NodeContextMenuController.OpenTerminalAtDirectory(probe.FullPath, probe.DetectedTerminalExecutable)
+            },
+            new()
+            {
+                Label = "Zoom Treemap to This Folder",
+                RightHint = ByteFormatter.FormatBytes(dir.SizeBytes),
+                IsEnabled = dir.SizeBytes > 0,
+                InsertSeparatorBefore = true,
+                Execute = () => Treemap.ZoomRootNode = dir
+            }
+        };
+
+        if (Treemap.ZoomRootNode is not null && !ReferenceEquals(Treemap.ZoomRootNode, Treemap.RootNode))
+        {
+            list.Add(new ContextFlyoutOption
+            {
+                Label = "Zoom Out Treemap One Level",
+                IsEnabled = true,
+                Execute = () => Treemap.ZoomOutOneLevel()
+            });
+        }
+
+        list.Add(new ContextFlyoutOption
+        {
+            Label = "Scan Only This Folder",
+            IsEnabled = probe.ExistsOnDisk && _activeCts is null,
+            Execute = () =>
+            {
+                TargetDriveCombo.SelectedItem = null;
+                TargetDriveCombo.Text = probe.FullPath;
+                _ = ExecuteScanAsync(probe.FullPath);
+            }
+        });
+
+        list.Add(new ContextFlyoutOption
+        {
+            Label = "Export Folder Subtree to CSV...",
+            RightHint = ".csv",
+            IsEnabled = true,
+            InsertSeparatorBefore = true,
+            Execute = () => _ = ExportSubtreeCsvAsync(dir)
+        });
+
+        bool canDelete = probe.ExistsOnDisk && !probe.IsRootVolumeOrScanRoot && _activeCts is null;
+        list.Add(new ContextFlyoutOption
+        {
+            Label = "Move Folder to Recycle Bin...",
+            IsEnabled = canDelete,
+            InsertSeparatorBefore = true,
+            Execute = () => _ = PromptAndRecycleTargetsAsync(new[] { dir })
+        });
+
+        list.Add(new ContextFlyoutOption
+        {
+            Label = "Permanent Delete Folder...",
+            IsEnabled = canDelete,
+            IsDanger = true,
+            Execute = () => _ = PromptAndPermanentDeleteTargetsAsync(new[] { dir })
+        });
+
+        return list;
     }
 
     private string ResolveSelectedTargetPath()
@@ -344,14 +441,17 @@ public partial class MainWindow : Window
 
     private void CopyPath_Click(object sender, RoutedEventArgs e)
     {
+        _contextMenu.Close();
         FileNode? node = TreeGrid.SelectedNode ?? TreeGrid.GetCheckedNodes().FirstOrDefault();
         if (node is null)
         {
             return;
         }
 
-        StandardFileActionService.CopyPathToClipboard(node);
-        StatusTextBlock.Text = $"Copied path: {node.FullPath}";
+        bool copied = StandardFileActionService.CopyPathToClipboard(node);
+        StatusTextBlock.Text = copied
+            ? $"Copied path: {node.FullPath}"
+            : "Clipboard was temporarily busy in another application; please try again.";
     }
 
     private void ClearChecked_Click(object sender, RoutedEventArgs e)
@@ -361,7 +461,13 @@ public partial class MainWindow : Window
 
     private async void MoveToRecycleBin_Click(object sender, RoutedEventArgs e)
     {
+        _contextMenu.Close();
         IReadOnlyList<FileNode> targets = ResolveActionTargets();
+        await PromptAndRecycleTargetsAsync(targets);
+    }
+
+    private async Task PromptAndRecycleTargetsAsync(IReadOnlyList<FileNode> targets)
+    {
         if (targets.Count == 0)
         {
             MessageBox.Show("Check or select at least one file or directory.", "kWiz", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -395,7 +501,13 @@ public partial class MainWindow : Window
 
     private async void PermanentDelete_Click(object sender, RoutedEventArgs e)
     {
+        _contextMenu.Close();
         IReadOnlyList<FileNode> targets = ResolveActionTargets();
+        await PromptAndPermanentDeleteTargetsAsync(targets);
+    }
+
+    private async Task PromptAndPermanentDeleteTargetsAsync(IReadOnlyList<FileNode> targets)
+    {
         if (targets.Count == 0)
         {
             MessageBox.Show("Check or select at least one file or directory.", "kWiz", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -512,6 +624,9 @@ public partial class MainWindow : Window
             return;
         }
 
+        // Capture surviving sibling/parent BEFORE removing deleted targets so TreeGrid & Treemap stay at the current folder depth
+        FileNode? nextFocusNode = TreeGrid.FindSurvivingFocusTarget(targets);
+
         IReadOnlyList<ExtensionStat> updatedStats = StandardFileActionService.PruneRemovedNodesFromTree(_currentScan.Root, targets);
         _currentScan = new ScanResult
         {
@@ -523,10 +638,9 @@ public partial class MainWindow : Window
         _currentScan.Metadata.TotalFiles = _currentScan.Root.FileCount;
         _currentScan.Metadata.TotalDirectories = _currentScan.Root.DirectoryCount;
 
-        TreeGrid.SetRoot(_currentScan.Root);
+        TreeGrid.RefreshInPlace(nextFocusNode);
         ExtensionPanel.SetStats(updatedStats);
-        Treemap.RootNode = _currentScan.Root;
-        Treemap.InvalidateVisual();
+        Treemap.RefreshAfterTreeMutation(nextFocusNode);
         UpdateCheckedSummary();
 
         VolumeMetricsText.Text =
@@ -556,9 +670,14 @@ public partial class MainWindow : Window
             return;
         }
 
+        await ExportSubtreeCsvAsync(_currentScan.Root);
+    }
+
+    private async Task ExportSubtreeCsvAsync(FileNode subtreeRoot)
+    {
         var dlg = new SaveFileDialog
         {
-            Title = "Export Disk Inventory to CSV",
+            Title = $"Export Inventory to CSV ({subtreeRoot.Name})",
             Filter = "CSV File (*.csv)|*.csv",
             FileName = $"kwiz_inventory_{DateTime.Now:yyyyMMdd_HHmmss}.csv"
         };
@@ -568,7 +687,7 @@ public partial class MainWindow : Window
             SetBusyUi(true, "Exporting CSV...");
             try
             {
-                await CsvExporter.ExportFlatInventoryAsync(_currentScan.Root, dlg.FileName);
+                await CsvExporter.ExportFlatInventoryAsync(subtreeRoot, dlg.FileName);
                 StatusTextBlock.Text = $"Exported CSV inventory to {dlg.FileName}";
             }
             catch (Exception ex)

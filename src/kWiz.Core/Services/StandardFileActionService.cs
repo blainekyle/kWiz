@@ -68,12 +68,14 @@ public static class StandardFileActionService
         }
     }
 
-    public static void CopyPathToClipboard(FileNode node)
+    public static bool CopyPathToClipboard(FileNode node)
     {
-        if (!string.IsNullOrWhiteSpace(node.FullPath))
-        {
-            Clipboard.SetText(node.FullPath);
-        }
+        return SafeClipboardService.TryCopyText(node?.FullPath);
+    }
+
+    public static bool CopyNodeToClipboard(FileNode node)
+    {
+        return SafeClipboardService.TryCopyNode(node);
     }
 
     /// <summary>

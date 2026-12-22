@@ -64,6 +64,7 @@ public sealed class TreemapControl : FrameworkElement
 
     public event EventHandler<FileNode?>? SelectedNodeChanged;
     public event EventHandler<FileNode?>? ZoomRootChanged;
+    public event EventHandler<FileNode>? NodeRightClicked;
 
     public TreemapControl()
     {
@@ -120,6 +121,67 @@ public sealed class TreemapControl : FrameworkElement
     public void ResetZoom()
     {
         ZoomRootNode = RootNode;
+    }
+
+    /// <summary>
+    /// Refreshes the Treemap after nodes are removed while preserving the user's
+    /// current subfolder zoom target (stepping up to the nearest surviving parent only if the zoomed folder itself was deleted).
+    /// </summary>
+    public void RefreshAfterTreeMutation(FileNode? preferredSelection = null)
+    {
+        FileNode? root = RootNode;
+        if (root is null)
+        {
+            InvalidateVisual();
+            return;
+        }
+
+        FileNode? currentZoom = ZoomRootNode;
+        if (currentZoom is not null && !ReferenceEquals(currentZoom, root))
+        {
+            while (currentZoom is not null && !ReferenceEquals(currentZoom, root) && !IsStillAttachedToRoot(currentZoom, root))
+            {
+                currentZoom = currentZoom.Parent;
+            }
+
+            ZoomRootNode = currentZoom ?? root;
+        }
+
+        SelectedNode = (preferredSelection is not null && IsStillAttachedToRoot(preferredSelection, root))
+            ? preferredSelection
+            : null;
+
+        _hoveredNode = null;
+        _hoverTip.IsOpen = false;
+        InvalidateVisual();
+    }
+
+    private static bool IsStillAttachedToRoot(FileNode node, FileNode root)
+    {
+        if (ReferenceEquals(node, root))
+        {
+            return true;
+        }
+
+        FileNode child = node;
+        FileNode? parent = node.Parent;
+        while (parent is not null)
+        {
+            if (!parent.Children.Contains(child))
+            {
+                return false;
+            }
+
+            if (ReferenceEquals(parent, root))
+            {
+                return true;
+            }
+
+            child = parent;
+            parent = parent.Parent;
+        }
+
+        return false;
     }
 
     private static void OnRootNodeChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
@@ -627,7 +689,15 @@ public sealed class TreemapControl : FrameworkElement
     protected override void OnMouseRightButtonUp(MouseButtonEventArgs e)
     {
         base.OnMouseRightButtonUp(e);
-        ZoomOutOneLevel();
+        Focus();
+        FileNode? hit = HitTestNode(e.GetPosition(this));
+        if (hit is not null)
+        {
+            SelectedNode = hit;
+            SelectedNodeChanged?.Invoke(this, hit);
+            NodeRightClicked?.Invoke(this, hit);
+            e.Handled = true;
+        }
     }
 
     private FileNode? HitTestNode(Point pt)

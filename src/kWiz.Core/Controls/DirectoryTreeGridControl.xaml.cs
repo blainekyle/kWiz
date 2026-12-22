@@ -6,6 +6,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using kWiz.Core.Formatting;
@@ -108,12 +109,14 @@ public partial class DirectoryTreeGridControl : UserControl
 
     public event EventHandler<FileNode?>? SelectedNodeChanged;
     public event EventHandler<FileNode>? NodeDoubleClicked;
+    public event EventHandler<FileNode>? NodeRightClicked;
     public event EventHandler? CheckedNodesChanged;
 
     public DirectoryTreeGridControl()
     {
         InitializeComponent();
         TreeListView.ItemsSource = _visibleRows;
+        TreeListView.PreviewMouseRightButtonUp += TreeListView_PreviewMouseRightButtonUp;
     }
 
     public FileNode? SelectedNode => (TreeListView.SelectedItem as FlatTreeRowViewModel)?.Node;
@@ -143,6 +146,155 @@ public partial class DirectoryTreeGridControl : UserControl
             _visibleRows.Add(new FlatTreeRowViewModel(root.Children[i], 1));
         }
 
+        CheckedNodesChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Determines the best surviving neighbor or parent directory to keep selected
+    /// BEFORE deleted nodes are removed from their parent Children lists.
+    /// </summary>
+    public FileNode? FindSurvivingFocusTarget(IReadOnlyList<FileNode> targetsAboutToBeRemoved)
+    {
+        if (_root is null || targetsAboutToBeRemoved.Count == 0)
+        {
+            return SelectedNode;
+        }
+
+        var removingSet = new HashSet<FileNode>(targetsAboutToBeRemoved);
+        FileNode anchor = (SelectedNode is not null && IsInOrDescendantOfSet(SelectedNode, removingSet))
+            ? FindTopRemovedAncestor(SelectedNode, removingSet)
+            : targetsAboutToBeRemoved[0];
+
+        if (SelectedNode is not null && !IsInOrDescendantOfSet(SelectedNode, removingSet))
+        {
+            return SelectedNode;
+        }
+
+        FileNode? parent = anchor.Parent;
+        if (parent is null)
+        {
+            return _root;
+        }
+
+        List<FileNode> siblings = parent.Children;
+        int idx = siblings.IndexOf(anchor);
+        if (idx >= 0)
+        {
+            for (int next = idx + 1; next < siblings.Count; next++)
+            {
+                if (!removingSet.Contains(siblings[next]))
+                {
+                    return siblings[next];
+                }
+            }
+
+            for (int prev = idx - 1; prev >= 0; prev--)
+            {
+                if (!removingSet.Contains(siblings[prev]))
+                {
+                    return siblings[prev];
+                }
+            }
+        }
+
+        return parent;
+    }
+
+    /// <summary>
+    /// Re-projects visible rows in place after a file cleanup action without collapsing
+    /// expanded folders or resetting the user's vertical scroll position back to the drive root.
+    /// </summary>
+    public void RefreshInPlace(FileNode? preferredSelection = null)
+    {
+        if (_root is null)
+        {
+            _visibleRows.Clear();
+            _checkedNodes.Clear();
+            CheckedNodesChanged?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+
+        // 1. Capture currently expanded directories and scroll offset
+        var expandedDirs = new HashSet<FileNode> { _root };
+        for (int i = 0; i < _visibleRows.Count; i++)
+        {
+            FlatTreeRowViewModel row = _visibleRows[i];
+            if (row.IsExpanded && row.Node.IsDirectory && IsAttachedToRoot(row.Node, _root))
+            {
+                expandedDirs.Add(row.Node);
+            }
+        }
+
+        FileNode? targetSelect = (preferredSelection is not null && IsAttachedToRoot(preferredSelection, _root))
+            ? preferredSelection
+            : (SelectedNode is not null && IsAttachedToRoot(SelectedNode, _root) ? SelectedNode : null);
+
+        // Ensure ancestors of targetSelect remain expanded
+        FileNode? anc = targetSelect?.Parent;
+        while (anc is not null)
+        {
+            expandedDirs.Add(anc);
+            anc = anc.Parent;
+        }
+
+        // 2. Purge any deleted nodes from _checkedNodes
+        _checkedNodes.RemoveWhere(n => !IsAttachedToRoot(n, _root) || !n.IsChecked);
+
+        ScrollViewer? sv = FindScrollViewer(TreeListView);
+        double savedVerticalOffset = sv?.VerticalOffset ?? 0.0;
+
+        // 3. Re-project only the expanded subtree rows with updated rolled-up sizes & percentages
+        var rebuilt = new List<FlatTreeRowViewModel>(Math.Max(32, _visibleRows.Count));
+        var stack = new Stack<(FileNode Node, int Depth)>(64);
+        stack.Push((_root, 0));
+
+        while (stack.Count > 0)
+        {
+            var (node, depth) = stack.Pop();
+            bool shouldExpand = node.IsDirectory && node.Children.Count > 0 && expandedDirs.Contains(node);
+            var vm = new FlatTreeRowViewModel(node, depth)
+            {
+                IsExpanded = shouldExpand
+            };
+            rebuilt.Add(vm);
+
+            if (shouldExpand)
+            {
+                List<FileNode> children = node.Children;
+                for (int i = children.Count - 1; i >= 0; i--)
+                {
+                    stack.Push((children[i], depth + 1));
+                }
+            }
+        }
+
+        _suppressSelectionEvent = true;
+        try
+        {
+            _visibleRows.Clear();
+            for (int i = 0; i < rebuilt.Count; i++)
+            {
+                _visibleRows.Add(rebuilt[i]);
+            }
+
+            if (targetSelect is not null)
+            {
+                FlatTreeRowViewModel? match = _visibleRows.FirstOrDefault(r => ReferenceEquals(r.Node, targetSelect));
+                if (match is not null)
+                {
+                    TreeListView.SelectedItem = match;
+                }
+            }
+
+            TreeListView.UpdateLayout();
+            sv?.ScrollToVerticalOffset(savedVerticalOffset);
+        }
+        finally
+        {
+            _suppressSelectionEvent = false;
+        }
+
+        SelectedNodeChanged?.Invoke(this, SelectedNode);
         CheckedNodesChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -327,6 +479,108 @@ public partial class DirectoryTreeGridControl : UserControl
 
             NodeDoubleClicked?.Invoke(this, row.Node);
         }
+    }
+
+    private void TreeListView_PreviewMouseRightButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        DependencyObject? current = e.OriginalSource as DependencyObject;
+        while (current is not null && current is not ListViewItem)
+        {
+            if (current is ScrollBar)
+            {
+                return;
+            }
+
+            current = VisualTreeHelper.GetParent(current);
+        }
+
+        if (current is ListViewItem item && item.DataContext is FlatTreeRowViewModel row)
+        {
+            TreeListView.SelectedItem = row;
+            e.Handled = true;
+            NodeRightClicked?.Invoke(this, row.Node);
+        }
+    }
+
+    private static bool IsAttachedToRoot(FileNode node, FileNode root)
+    {
+        if (ReferenceEquals(node, root))
+        {
+            return true;
+        }
+
+        FileNode? child = node;
+        FileNode? parent = node.Parent;
+        while (parent is not null)
+        {
+            if (!parent.Children.Contains(child))
+            {
+                return false;
+            }
+
+            if (ReferenceEquals(parent, root))
+            {
+                return true;
+            }
+
+            child = parent;
+            parent = parent.Parent;
+        }
+
+        return false;
+    }
+
+    private static bool IsInOrDescendantOfSet(FileNode candidate, HashSet<FileNode> set)
+    {
+        FileNode? cursor = candidate;
+        while (cursor is not null)
+        {
+            if (set.Contains(cursor))
+            {
+                return true;
+            }
+
+            cursor = cursor.Parent;
+        }
+
+        return false;
+    }
+
+    private static FileNode FindTopRemovedAncestor(FileNode candidate, HashSet<FileNode> set)
+    {
+        FileNode best = candidate;
+        FileNode? cursor = candidate;
+        while (cursor is not null)
+        {
+            if (set.Contains(cursor))
+            {
+                best = cursor;
+            }
+
+            cursor = cursor.Parent;
+        }
+
+        return best;
+    }
+
+    private static ScrollViewer? FindScrollViewer(DependencyObject root)
+    {
+        if (root is ScrollViewer sv)
+        {
+            return sv;
+        }
+
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            ScrollViewer? found = FindScrollViewer(VisualTreeHelper.GetChild(root, i));
+            if (found is not null)
+            {
+                return found;
+            }
+        }
+
+        return null;
     }
 
     private void SyncCheckedSetFromTree(FileNode root)

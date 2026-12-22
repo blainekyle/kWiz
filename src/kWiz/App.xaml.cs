@@ -18,6 +18,7 @@ public partial class App : Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        RegisterCrashGuards();
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
         CommandLineOptions options = CommandLineOptions.Parse(e.Args);
@@ -85,6 +86,31 @@ public partial class App : Application
         var mainWindow = new MainWindow(options);
         MainWindow = mainWindow;
         mainWindow.Show();
+    }
+
+    private void RegisterCrashGuards()
+    {
+        DispatcherUnhandledException += (_, args) =>
+        {
+            args.Handled = true;
+            try
+            {
+                MessageBox.Show(
+                    $"An unexpected UI error was caught and recovered without closing your scan session:\n\n{args.Exception.Message}",
+                    "kWiz Recovered Error",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+            }
+            catch
+            {
+                // Suppress secondary dialog error.
+            }
+        };
+
+        TaskScheduler.UnobservedTaskException += (_, args) =>
+        {
+            args.SetObserved();
+        };
     }
 
     private static async Task<int> RunHeadlessAsync(CommandLineOptions options, bool logToConsole)

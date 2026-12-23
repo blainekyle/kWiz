@@ -1,110 +1,111 @@
-# kWiz — High-Speed Windows Disk Space & `$MFT` Analyzer
+# kWiz
 
-**`kWiz`** is an open-source, zero-bloat Windows disk space analyzer, duplicate finder, and storage snapshot diff utility written in C# / .NET 8 (WPF).
+**`kWiz`** is a fast, open-source Windows disk space analyzer, duplicate finder, and storage snapshot diff tool.
 
-By reading the NTFS Master File Table (`$MFT`) directly via multi-handle page-aligned unbuffered DMA (`FILE_FLAG_NO_BUFFERING`) and assembling the hierarchy in a lock-free paged struct table, `kWiz` scans multi-terabyte volumes in seconds—matching native C++/Delphi `$MFT` analyzers while adding rich cloud/reparse filtering, fast cascade duplicate detection, and historical snapshot diffing.
+It reads the NTFS Master File Table (`$MFT`) directly to scan terabyte-scale local drives in seconds—matching WizTree (`19.29s` vs. `19.42s` on an ~894 GB populated 1 TB NTFS `C:` drive)—while automatically falling back to multi-threaded Win32 directory scanning for network shares and non-NTFS volumes. It runs as a single portable `.exe` with zero background services, installers, or telemetry.
+
+<!-- Drop screenshot here when ready: ![kWiz Main Window](docs/screenshot.png) -->
 
 ---
 
-## Why kWiz?
+## Quick Start
 
-| Capability | Details |
+1. Run **`kWiz.exe`**.
+   - Launch elevated (**Run as Administrator**, or accept the startup prompt) for direct NTFS `$MFT` speed on local drives, or continue unelevated in Win32 fallback mode.
+2. Pick a drive—or paste any local folder or `\\server\share` UNC path—and click **Scan**.
+3. Explore disk usage across the synchronized **Directory Tree**, **Treemap**, and **File Extension Breakdown**.
+
+---
+
+## Functionality & Speed
+
+- **Direct NTFS `$MFT` Engine + Automatic Fallback:** Scans local NTFS volumes directly from `$MFT` records (including fragmented `$ATTRIBUTE_LIST` extents) and seamlessly switches to parallel Win32 enumeration on SMB/UNC shares, exFAT, FAT32, ReFS, or unelevated sessions.
+- **Hardware-Aware & Throttled I/O:** Automatically adapts read concurrency for NVMe/SATA SSDs versus rotational HDDs, with on-the-fly **`Fast`**, **`Balanced`**, and **`Low`** throttle modes so scans never stall active foreground workloads.
+- **Synchronized Views:** Clicking a tile in the squarified Treemap highlights and scrolls to that file or folder in the tree; double-clicking zooms the Treemap into any directory subtree; the extension panel breaks down total bytes and file counts by file type.
+
+---
+
+## Quality-of-Life Differentiators
+
+- **In-Place Cleanup (No Lost Context):** Moving items to the Recycle Bin or permanently deleting subfolders updates parent sizes, `% of Parent` bars, and the Treemap **in place**—expanded directories stay open, scroll position is preserved, and Treemap zoom never resets back to the drive root.
+- **Fast 4-Stage Duplicate Finder (Cloud-Safe):** One-click **Duplicates** scan runs a progressive cascade (`File Size` -> `8 KB head/tail hash` -> `16 KB midpoint sample` -> `Full SHA-256`) so only true byte-identical candidates require full-file reads. Automatically skips dehydrated cloud placeholders so OneDrive/Dropbox files are never accidentally downloaded, and switches straight into a **Duplicates-Only paired view** sorted largest-first with full parent paths side-by-side.
+- **Snapshot Diffing ("Where Did My Disk Space Go?"):** Save compact `.json.gz` drive snapshots and compare any past snapshot against your live scan—or diff two saved snapshots—to see **which directories and files grew, shrank, were added, or were deleted, when, and by which owner**, with unchanged folders tucked out of the way.
+- **Cloud, System & Reparse Noise Filtering:** Show or hide **Hydrated Cloud Files**, **Dehydrated Cloud Files**, **Protected System Files**, **Registered Application Directories** (`Program Files`, `AppData`, Registry `App Paths`), **System/User `PATH` Directories**, **Hidden Items**, **NTFS Junctions**, **Symlinks**, and **Locked/Unenumerated Folders** to focus on safe-to-reclaim user space without double-counting junctions.
+- **Instant Right-Click Menu:** Never hangs waiting on slow Windows shell extensions. Core actions (`Copy`, `Copy Path`, `Properties`) open immediately while directory actions (`Open in Explorer`, `Windows Terminal / PowerShell`, `Treemap Zoom`, `Subtree Scan / CSV Export`) populate asynchronously.
+- **Background System Tray Offload:** Check **`Run in Background (System Tray)`** before starting multi-gigabyte Recycle Bin or delete operations to minimize `kWiz` to a live progress tray icon with `%`, `MB/s`, `ETA`, and completion notifications.
+- **Guardrailed Multi-Selection:** Supports standard multi-select (`Ctrl+Click`, `Shift+Click`, `Shift+Arrows`) alongside row checkboxes, while intentionally disabling `Ctrl+A` / master "Select All" so an accidental shortcut can never target an entire drive.
+
+---
+
+## Keyboard & Mouse Reference
+
+| Input | Action |
 | :--- | :--- |
-| **Raw NTFS `$MFT` DMA Speed** | Scans an ~894 GB populated 1 TB NTFS `C:` drive in **19.29s** (vs. WizTree's **19.42s** on the same hardware). Uses physical LCN run sorting, resident & non-resident `$ATTRIBUTE_LIST` decoding, and multi-core `ReadOnlySpan<char>` aggregation. |
-| **Automatic Universal Fallback** | Silently switches to a parallelized Win32 `EnumerationOptions` scanner when running unelevated or analyzing SMB/UNC network shares, FAT32, exFAT, and ReFS volumes. |
-| **Zero-Waste Custom Chrome** | Replaces the stock OS titlebar with a unified single-row dark matte header that wraps cleanly at narrow half-screen snap widths and eliminates glossy Aero/Vista row gradients in favor of high-contrast single-color selection. |
-| **4-Stage Fast Duplicate Scanner** | One-click toolbar scan (`Size -> 8 KB Edge Fingerprint -> 16 KB Midpoint Sample -> Full SHA-256`) switches directly into a **Paired Duplicates-Only View** ordered largest-to-smallest with full parent directories side-by-side. Never hydrates cloud-only placeholders. |
-| **Snapshot Camera & Diff Reports** | Save compressed `.json.gz` volume snapshots and compare any two snapshots (or an older snapshot against your live treemap) to report **which directories and files changed, when, by whom, and how**, with unchanged content tucked into a secondary appendix. |
-| **Eye-Menu View & Filter Engine** | Toggle visibility of **Hydrated Cloud Files**, **Dehydrated Cloud Files**, **Protected System Files**, **Registered App Directories** (`Program Files`, `AppData`, Registry `App Paths`), **System/User `PATH` Directories**, **Hidden Items**, **NTFS Junctions**, **Symlinks**, and **Locked/Unenumerated Items**. |
-| **Snappy Zero-I/O Context Menu** | Right-click any row or Treemap tile for an instant universal menu (`Copy`, `Copy Path`, `Properties`) with an asynchronous hourglass-indicated **Folder Options** flyout (`Explorer`, `Windows Terminal / PowerShell`, `Treemap Zoom`, `Subtree Scan/CSV`, `Recycle`, `Delete`) that auto-expands the moment background probing completes. |
+| `Click` (Tree or Treemap) | Select item and synchronize selection across Tree and Treemap |
+| `Double-Click` (Treemap) | Zoom Treemap into the clicked directory subtree |
+| `Ctrl + Click` | Toggle individual files or directories in multi-selection |
+| `Shift + Click` / `Shift + Up/Down/PgUp/PgDn` | Select a contiguous range of rows |
+| `Space` | Toggle checkboxes on all currently selected rows |
+| `Del` | Move selected or checked items to the Windows Recycle Bin |
+| `Shift + Del` | Permanently delete selected or checked items (with confirmation) |
+| `Right-Click` | Open instant context menu + async folder actions flyout |
 
 ---
 
-## Architecture Highlights
+## CLI, Headless Automation & Extensibility
 
-```text
-kWiz/
-├── src/
-│   ├── kWiz.Core/                  # Reusable scanning engine, serializers, services & WPF controls
-│   │   ├── Scanning/
-│   │   │   ├── NtfsMftScanner.cs           # Direct $MFT DMA reader, USA fixups, $REPARSE_POINT & $DATA parser
-│   │   │   ├── Win32FallbackScanner.cs     # Multi-threaded Win32 fallback with reparse-loop protection
-│   │   │   ├── FastDuplicateScanner.cs     # 4-stage cascade duplicate engine (SHA-256 verified)
-│   │   │   └── DiskScannerService.cs       # Automatic $MFT -> Win32 orchestrator
-│   │   ├── Serialization/
-│   │   │   ├── TreeAggregator.cs           # Depth-balanced multi-core rollup & SpanExtensionTable
-│   │   │   ├── SnapshotSerializer.cs       # GZip JSON (.json.gz) snapshots & RFC-4180 CSV exporter
-│   │   │   └── SnapshotDiffEngine.cs       # Directory/file change attribution (what, when, by whom, how)
-│   │   ├── Controls/                       # TreemapControl, DirectoryTreeGridControl, SnapshotDiffWindow, etc.
-│   │   ├── Services/                       # TrayProgressService, SafeClipboardService, NodeFilterClassifier
-│   │   └── Extensibility/                  # IStorageActionProvider, IScanProfileProvider, IAuthGateProvider
-│   └── kWiz/                       # Standalone Windows desktop executable & headless CLI runner
-└── scripts/
-    └── build-pack.ps1              # Single-file win-x64 packager & SHA-256 manifest generator
-```
+### Unattended CLI & Scheduled Auditing
 
-### How the `$MFT` Pipeline Works
-1. **Runlist Extraction & Physical LCN Ordering:** Queries `FSCTL_GET_NTFS_VOLUME_DATA`, reads `$MFT` Record `0` (plus any extension records referenced by resident or non-resident `$ATTRIBUTE_LIST` `0x20` attributes via `FSCTL_GET_NTFS_FILE_RECORD`), clamps extents to `MftValidDataLength`, coalesces contiguous clusters, and sorts read chunks monotonically by physical `StartLcn` to eliminate backward disk seeks.
-2. **Adaptive SSD vs. Rotational HDD DMA:** Queries `IOCTL_STORAGE_QUERY_PROPERTY` (`StorageDeviceSeekPenaltyProperty`). On NVMe/SATA SSDs, dispatches parallel 4 KB-aligned `NativeMemory.AlignedAlloc` `FILE_FLAG_NO_BUFFERING` DMA workers; on rotational HDDs, runs a dedicated sequential `8 MB` DMA ring-buffer reader feeding multi-core parser threads.
-3. **Zero-Dictionary 64K-Paged Struct Store:** Parses `$STANDARD_INFORMATION` (`0x10`), `$FILE_NAME` (`0x30`), `$DATA` (`0x80`), and `$REPARSE_POINT` (`0xC0`) directly into a lock-free `RawMftEntry[][]` struct table (`idx >> 16`, `idx & 0xFFFF`), pre-counting exact directory `ChildCount` capacities before parallel `FileNode` allocation under .NET 8 Server GC + DATAS (`GarbageCollectionAdaptationMode`).
-
----
-
-## Interactive Controls & Keyboard Shortcuts
-
-- **Multi-Selection (`DirectoryTreeGridControl`):**
-  - `Click` — Select single item and highlight in Treemap.
-  - `Ctrl + Click` — Toggle individual files or folders in selection.
-  - `Shift + Click` / `Shift + Up/Down/PageUp/PageDown` — Extend contiguous range selection.
-  - `Space` — Toggle checkboxes across all currently highlighted rows (`Ctrl + A` select-all is intentionally disabled to prevent accidental whole-volume destructive actions).
-  - `Del` — Move selected/checked items to the Windows Recycle Bin.
-  - `Shift + Del` — Permanently delete selected/checked items (with confirmation).
-- **Squarified Treemap (`TreemapControl`):**
-  - `Click` — Reveal and scroll to file/folder in TreeGrid.
-  - `Double-Click` — Zoom Treemap into directory subtree (**Zoom Out** / **Reset Zoom** via header bar or right-click **Folder Options**).
-  - `Right-Click` — Open instant universal context menu.
-- **In-Place Subfolder Cleanup:**
-  - Moving items to the Windows Recycle Bin or permanently deleting subfolders updates ancestor sizes and `% of Parent` bars **in place** without collapsing expanded parent directories, losing your scroll position, or resetting Treemap zoom.
-  - Check **`Run in Background (System Tray)`** before starting large cleanups to offload the job to a live progress tray icon with `%`, `MB/s`, `ETA`, and completion notifications.
-
----
-
-## Command-Line & Headless Mode
-
-`kWiz.exe` supports unattended CLI automation with silent System Tray progress and standard exit codes (`0` = success, `1` = runtime error, `2` = permission failure):
+`kWiz.exe` can be driven from PowerShell, Task Scheduler, or RMM tooling with silent system-tray progress and deterministic exit codes (`0` = success, `1` = runtime error, `2` = permission/access failure):
 
 ```powershell
-# Launch GUI and immediately scan D:\
+# Open the GUI and immediately scan D:\
 .\kWiz.exe --scan "D:\"
 
-# Run silently in the system tray, export a compressed snapshot and CSV inventory, and capture exit code
+# Capture a silent background snapshot and flat CSV inventory for disk-growth tracking
 $proc = Start-Process -FilePath .\kWiz.exe `
-    -ArgumentList '--scan "C:\" --export-snapshot ".\drive_snapshot.json.gz" --export-csv ".\inventory.csv" --throttle Balanced --headless' `
+    -ArgumentList '--scan "C:\" --export-snapshot ".\snapshots\c-drive.json.gz" --export-csv ".\snapshots\c-drive.csv" --throttle Balanced --headless' `
     -Wait -PassThru
-Write-Host "Exit code: $($proc.ExitCode)"
+Write-Host "Completed with exit code: $($proc.ExitCode)"
 ```
 
 | Flag / Environment Variable | Description |
 | :--- | :--- |
-| `--scan <DriveOrPath>` | Scan target volume or directory immediately on startup. |
-| `--export-snapshot <Path.json.gz>` | Write GZip-compressed JSON tree snapshot (loadable and diffable in `kWiz`). |
-| `--export-csv <Path.csv>` | Export flat RFC-4180 CSV file and folder inventory. |
-| `--throttle <Fast\|Balanced\|Low>` | Control I/O concurrency and disk pacing (also settable via `KWIZ_SCAN_THROTTLE`). |
-| `--headless` | Suppress the main window, report live progress in the system tray, and exit on completion. |
-| `--help` | Print CLI usage summary. |
+| `--scan <DriveOrPath>` | Scan target drive, folder, or UNC path immediately on launch. |
+| `--export-snapshot <Path.json.gz>` | Write a GZip-compressed JSON tree snapshot (loadable and diffable in `kWiz`). |
+| `--export-csv <Path.csv>` | Export a flat RFC-4180 CSV inventory of files and folders. |
+| `--throttle <Fast\|Balanced\|Low>` | Set I/O concurrency tier (also configurable via `KWIZ_SCAN_THROTTLE`). |
+| `--headless` | Suppress the main window, display live progress in the system tray, and exit when done. |
+| `--help` (`-h`, `/?`) | Print CLI usage summary. |
+
+### `kWiz.Core` Library & Extension Hooks
+
+The scanning engine, `.json.gz` snapshot/diff serializers, duplicate scanner, CLI parser, and WPF visualizations live in a standalone class library (`kWiz.Core`) with zero third-party NuGet dependencies. Developers building custom storage workflows atop `kWiz.Core` can register custom valued CLI flags via `CommandLineOptions.Parse(args, registeredValuedExtensions)` and plug into:
+
+- `IStorageActionProvider` — Custom file/folder remediation or archival actions
+- `IScanProfileProvider` — Custom file-matching presets and automated selection rules
+- `ITelemetrySink` — Structured scan and cleanup event reporting
+- `IAuthGateProvider` — Session authorization hooks
 
 ---
 
-## Building & Portable Packaging
+## Building from Source
 
-Requires the **.NET 8.0 SDK** on Windows (`net8.0-windows`, zero external NuGet dependencies):
+Requires the **.NET 8.0 SDK** on Windows (`net8.0-windows`):
 
 ```powershell
-# Lightweight framework-dependent single-file executable (./dist/kWiz.exe + ./dist/checksums.sha256)
+# Framework-dependent single-file build (./dist/kWiz.exe + ./dist/checksums.sha256)
 pwsh -File .\scripts\build-pack.ps1 -Configuration Release -StampVersion
 
-# Zero-dependency self-contained single-file win-x64 executable (ready for portable USB / Winget / Scoop)
+# Self-contained zero-dependency win-x64 executable (portable USB / Winget / Scoop ready)
 pwsh -File .\scripts\build-pack.ps1 -Configuration Release -SelfContained -StampVersion
 ```
 
-`scripts/build-pack.ps1` automatically outputs `checksums.sha256` alongside `kWiz.exe` in `./dist` to streamline release verification and package manager manifest publishing.
+<details>
+<summary><strong>Under the Hood: How <code>kWiz</code> Achieves Sub-20s <code>$MFT</code> Scans in Pure .NET 8</strong></summary>
+
+1. **Physical LCN Run Ordering:** Queries `FSCTL_GET_NTFS_VOLUME_DATA`, parses `$MFT` Record `0` (including resident and non-resident `$ATTRIBUTE_LIST` `0x20` extents via `FSCTL_GET_NTFS_FILE_RECORD`), coalesces contiguous clusters, and orders read chunks monotonically by physical `StartLcn` to eliminate backward disk seeks.
+2. **Unbuffered Page-Aligned DMA:** Probes `StorageDeviceSeekPenaltyProperty` (`IOCTL_STORAGE_QUERY_PROPERTY`). On SSDs, dispatches parallel 4 KB-aligned `NativeMemory.AlignedAlloc` `FILE_FLAG_NO_BUFFERING` workers; on rotational HDDs, uses a single sequential `8 MB` DMA reader feeding multi-core record parsers.
+3. **Lock-Free Paged Struct Table:** Decodes `$STANDARD_INFORMATION`, `$FILE_NAME`, `$DATA`, and `$REPARSE_POINT` attributes directly into a 64K-paged `RawMftEntry[][]` table with pre-counted directory `ChildCount` capacities and multi-core `ReadOnlySpan<char>` subtree rollups under .NET 8 Server GC + DATAS.
+
+</details>

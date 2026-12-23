@@ -283,11 +283,13 @@
                     </Button>
                     <Button x:Name="RecycleButton"
                             Content="Move to Recycle Bin"
+                            ToolTip="Move selected items to the Windows Recycle Bin (Del)"
                             Style="{StaticResource KwizWarningButtonStyle}"
                             Padding="10,5"
                             Click="MoveToRecycleBin_Click" />
                     <Button x:Name="PermanentDeleteButton"
                             Content="Permanent Delete"
+                            ToolTip="Permanently delete selected items, bypassing the Recycle Bin (Shift+Del)"
                             Style="{StaticResource KwizDangerButtonStyle}"
                             Padding="10,5"
                             Margin="0,0,4,0"

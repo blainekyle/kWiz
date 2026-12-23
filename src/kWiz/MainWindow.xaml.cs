@@ -6,6 +6,8 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using kWiz.Core.Cli;
 using kWiz.Core.Controls;
@@ -57,6 +59,7 @@ public partial class MainWindow : Window
         _trayService.RestoreRequested += (_, _) => Dispatcher.Invoke(RestoreFromTray);
         _trayService.ExitRequested += (_, _) => Dispatcher.Invoke(Close);
 
+        PreviewKeyDown += MainWindow_PreviewKeyDown;
         Loaded += MainWindow_Loaded;
         Closed += (_, _) =>
         {
@@ -422,9 +425,43 @@ public partial class MainWindow : Window
         }
     }
 
+    private void MainWindow_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Delete || _activeCts is not null)
+        {
+            return;
+        }
+
+        // Do not intercept Delete/Shift+Delete while editing text inside the target path box
+        if (e.OriginalSource is TextBoxBase || Keyboard.FocusedElement is TextBoxBase)
+        {
+            return;
+        }
+
+        ModifierKeys mods = Keyboard.Modifiers;
+        if (mods == ModifierKeys.None)
+        {
+            e.Handled = true;
+            _contextMenu.Close();
+            _ = PromptAndRecycleTargetsAsync(ResolveActionTargets());
+        }
+        else if (mods == ModifierKeys.Shift)
+        {
+            e.Handled = true;
+            _contextMenu.Close();
+            _ = PromptAndPermanentDeleteTargetsAsync(ResolveActionTargets());
+        }
+    }
+
     private IReadOnlyList<FileNode> ResolveActionTargets()
     {
-        return TreeGrid.GetActionTargets();
+        IReadOnlyList<FileNode> targets = TreeGrid.GetActionTargets();
+        if (targets.Count == 0 && Treemap.SelectedNode is { Parent: not null } tmNode)
+        {
+            return new[] { tmNode };
+        }
+
+        return targets;
     }
 
     private void OpenExplorer_Click(object sender, RoutedEventArgs e)

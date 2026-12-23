@@ -57,6 +57,8 @@ kWiz/
   - `Ctrl + Click` — Toggle individual files or folders in selection.
   - `Shift + Click` / `Shift + Up/Down/PageUp/PageDown` — Extend contiguous range selection.
   - `Space` — Toggle checkboxes across all currently highlighted rows (`Ctrl + A` select-all is intentionally disabled to prevent accidental whole-volume destructive actions).
+  - `Del` — Move selected/checked items to the Windows Recycle Bin.
+  - `Shift + Del` — Permanently delete selected/checked items (with confirmation).
 - **Squarified Treemap (`TreemapControl`):**
   - `Click` — Reveal and scroll to file/folder in TreeGrid.
   - `Double-Click` — Zoom Treemap into directory subtree (**Zoom Out** / **Reset Zoom** via header bar or right-click **Folder Options**).

@@ -1,0 +1,270 @@
+<Window x:Class="kWiz.Core.Controls.SnapshotDiffWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Snapshot Comparison (Diff) Tool"
+        Width="1120"
+        Height="780"
+        MinWidth="760"
+        MinHeight="540"
+        WindowStartupLocation="CenterOwner"
+        Background="#0F172A"
+        Foreground="#F8FAFC">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="pack://application:,,,/kWiz.Core;component/Themes/CoreTheme.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Snapshot A vs Snapshot B Selector Cards -->
+        <Border Grid.Row="0" Background="#1E293B" BorderBrush="#334155" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,10">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Baseline Snapshot A -->
+                <Border Grid.Column="0" Background="#0F172A" BorderBrush="#334155" BorderThickness="1" CornerRadius="5" Padding="10,8">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,4">
+                            <TextBlock Text="SNAPSHOT A — BASELINE (OLDER)"
+                                       FontSize="10.5"
+                                       FontWeight="Bold"
+                                       Foreground="#94A3B8"
+                                       VerticalAlignment="Center" />
+                            <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" HorizontalAlignment="Right">
+                                <Button x:Name="UseLiveForAButton"
+                                        Content="Use Current Treemap"
+                                        Style="{StaticResource KwizButtonStyle}"
+                                        Padding="7,2"
+                                        FontSize="11"
+                                        Margin="0,0,5,0"
+                                        Click="UseLiveForA_Click" />
+                                <Button Content="Browse .json.gz..."
+                                        Style="{StaticResource KwizButtonStyle}"
+                                        Padding="8,2"
+                                        FontSize="11"
+                                        Click="BrowseSnapshotA_Click" />
+                            </StackPanel>
+                        </DockPanel>
+                        <TextBlock x:Name="SnapshotALabel"
+                                   Text="No snapshot selected — click 'Browse .json.gz...' to pick an older snapshot."
+                                   Foreground="#E2E8F0"
+                                   FontSize="12"
+                                   FontWeight="SemiBold"
+                                   TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Swap A / B Button -->
+                <Button Grid.Column="1"
+                        Content="⇄ Swap"
+                        ToolTip="Swap Baseline (A) and Target (B)"
+                        Style="{StaticResource KwizButtonStyle}"
+                        Margin="8,0"
+                        VerticalAlignment="Center"
+                        Padding="10,6"
+                        Click="SwapSnapshots_Click" />
+
+                <!-- Target Snapshot B (Preloaded with Live Treemap if active) -->
+                <Border Grid.Column="2" Background="#0F172A" BorderBrush="#38BDF8" BorderThickness="1" CornerRadius="5" Padding="10,8">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,4">
+                            <TextBlock Text="SNAPSHOT B — TARGET (NEWER / CURRENT)"
+                                       FontSize="10.5"
+                                       FontWeight="Bold"
+                                       Foreground="#38BDF8"
+                                       VerticalAlignment="Center" />
+                            <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" HorizontalAlignment="Right">
+                                <Button x:Name="UseLiveForBButton"
+                                        Content="Use Current Treemap"
+                                        Style="{StaticResource KwizButtonStyle}"
+                                        Padding="7,2"
+                                        FontSize="11"
+                                        Margin="0,0,5,0"
+                                        Click="UseLiveForB_Click" />
+                                <Button Content="Browse .json.gz..."
+                                        Style="{StaticResource KwizButtonStyle}"
+                                        Padding="8,2"
+                                        FontSize="11"
+                                        Click="BrowseSnapshotB_Click" />
+                            </StackPanel>
+                        </DockPanel>
+                        <TextBlock x:Name="SnapshotBLabel"
+                                   Text="Select a target snapshot (.json.gz)..."
+                                   Foreground="#E2E8F0"
+                                   FontSize="12"
+                                   FontWeight="SemiBold"
+                                   TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </Border>
+
+                <Button x:Name="CompareNowButton"
+                        Grid.Column="3"
+                        Content="Compare Snapshots"
+                        Style="{StaticResource KwizPrimaryButtonStyle}"
+                        Margin="10,0,0,0"
+                        Padding="16,10"
+                        VerticalAlignment="Center"
+                        Click="CompareNow_Click" />
+            </Grid>
+        </Border>
+
+        <!-- Summary KPI Strip -->
+        <Border x:Name="KpiSummaryStrip"
+                Grid.Row="1"
+                Visibility="Collapsed"
+                Background="#172554"
+                BorderBrush="#3B82F6"
+                BorderThickness="1"
+                CornerRadius="6"
+                Padding="12,8"
+                Margin="0,0,0,10">
+            <TextBlock x:Name="KpiSummaryText"
+                       FontSize="12.5"
+                       FontWeight="SemiBold"
+                       Foreground="#EFF6FF"
+                       TextWrapping="Wrap" />
+        </Border>
+
+        <!-- Report & Interactive Breakdown Workspace -->
+        <TabControl Grid.Row="2"
+                    Background="#1E293B"
+                    BorderBrush="#334155"
+                    Foreground="#F8FAFC">
+            <TabItem Header="  Formatted Comparison Report  ">
+                <TextBox x:Name="FormattedReportTextBox"
+                         IsReadOnly="True"
+                         FontFamily="Consolas"
+                         FontSize="12"
+                         Background="#0B1120"
+                         Foreground="#E2E8F0"
+                         BorderThickness="0"
+                         Padding="14"
+                         VerticalScrollBarVisibility="Auto"
+                         HorizontalScrollBarVisibility="Auto"
+                         Text="Select a second snapshot above and click 'Compare Snapshots' to generate the change breakdown report." />
+            </TabItem>
+
+            <TabItem Header="  Interactive Change Breakdown  ">
+                <Grid Background="#0F172A" Margin="6">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="1*" />
+                        <RowDefinition Height="6" />
+                        <RowDefinition Height="1.15*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <ListView x:Name="ChangedDirsListView"
+                              Grid.Row="0"
+                              Background="#1E293B"
+                              Foreground="#F8FAFC"
+                              BorderBrush="#334155"
+                              ItemContainerStyle="{StaticResource KwizGridViewItemStyle}">
+                        <ListView.View>
+                            <GridView ColumnHeaderContainerStyle="{StaticResource KwizGridViewColumnHeaderStyle}">
+                                <GridViewColumn Header="Changed Directory" Width="340" DisplayMemberBinding="{Binding Path}" />
+                                <GridViewColumn Header="Net Delta" Width="105" DisplayMemberBinding="{Binding DeltaFormatted}" />
+                                <GridViewColumn Header="How It Changed" Width="255" DisplayMemberBinding="{Binding HowChanged}" />
+                                <GridViewColumn Header="When" Width="135" DisplayMemberBinding="{Binding WhenFormatted}" />
+                                <GridViewColumn Header="By Whom" Width="180" DisplayMemberBinding="{Binding AttributedUser}" />
+                            </GridView>
+                        </ListView.View>
+                    </ListView>
+
+                    <GridSplitter Grid.Row="1" Height="6" HorizontalAlignment="Stretch" Background="#0F172A" />
+
+                    <ListView x:Name="ChangedFilesListView"
+                              Grid.Row="2"
+                              Background="#1E293B"
+                              Foreground="#F8FAFC"
+                              BorderBrush="#334155"
+                              ItemContainerStyle="{StaticResource KwizGridViewItemStyle}">
+                        <ListView.View>
+                            <GridView ColumnHeaderContainerStyle="{StaticResource KwizGridViewColumnHeaderStyle}">
+                                <GridViewColumn Header="Action" Width="85" DisplayMemberBinding="{Binding ChangeType}" />
+                                <GridViewColumn Header="Changed File Path" Width="340" DisplayMemberBinding="{Binding Path}" />
+                                <GridViewColumn Header="Delta" Width="100" DisplayMemberBinding="{Binding DeltaFormatted}" />
+                                <GridViewColumn Header="How" Width="230" DisplayMemberBinding="{Binding HowDescription}" />
+                                <GridViewColumn Header="When" Width="145" DisplayMemberBinding="{Binding WhenFormatted}" />
+                                <GridViewColumn Header="By Whom" Width="160" DisplayMemberBinding="{Binding AttributedUser}" />
+                            </GridView>
+                        </ListView.View>
+                    </ListView>
+
+                    <!-- Unchanged Content Presented Secondarily -->
+                    <Expander x:Name="UnchangedSecondaryExpander"
+                              Grid.Row="3"
+                              Header="Secondary: Unchanged Top-Level Directories"
+                              Foreground="#94A3B8"
+                              Background="#1E293B"
+                              BorderBrush="#334155"
+                              BorderThickness="1"
+                              Margin="0,8,0,0"
+                              Padding="6,4"
+                              IsExpanded="False">
+                        <ListView x:Name="UnchangedDirsListView"
+                                  MaxHeight="150"
+                                  Background="#0F172A"
+                                  Foreground="#CBD5E1"
+                                  BorderThickness="0"
+                                  ItemContainerStyle="{StaticResource KwizGridViewItemStyle}">
+                            <ListView.View>
+                                <GridView ColumnHeaderContainerStyle="{StaticResource KwizGridViewColumnHeaderStyle}">
+                                    <GridViewColumn Header="Unchanged Directory" Width="540" DisplayMemberBinding="{Binding Path}" />
+                                    <GridViewColumn Header="Size" Width="120" DisplayMemberBinding="{Binding SizeFormatted}" />
+                                    <GridViewColumn Header="Files" Width="120" DisplayMemberBinding="{Binding FileCount}" />
+                                </GridView>
+                            </ListView.View>
+                        </ListView>
+                    </Expander>
+                </Grid>
+            </TabItem>
+        </TabControl>
+
+        <!-- Bottom Export / Print / Copy Controls -->
+        <DockPanel Grid.Row="3" Margin="0,10,0,0">
+            <TextBlock x:Name="DiffStatusText"
+                       Text="Ready."
+                       Foreground="#94A3B8"
+                       VerticalAlignment="Center" />
+
+            <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" HorizontalAlignment="Right">
+                <Button x:Name="CopyReportButton"
+                        Content="Copy Report"
+                        Style="{StaticResource KwizButtonStyle}"
+                        IsEnabled="False"
+                        Margin="0,0,8,0"
+                        Click="CopyReport_Click" />
+                <Button x:Name="SaveReportButton"
+                        Content="Save Report (.txt / .md)..."
+                        Style="{StaticResource KwizButtonStyle}"
+                        IsEnabled="False"
+                        Margin="0,0,8,0"
+                        Click="SaveReport_Click" />
+                <Button x:Name="PrintReportButton"
+                        Content="Print Report..."
+                        Style="{StaticResource KwizButtonStyle}"
+                        IsEnabled="False"
+                        Margin="0,0,12,0"
+                        Click="PrintReport_Click" />
+                <Button Content="Close"
+                        Style="{StaticResource KwizPrimaryButtonStyle}"
+                        Width="84"
+                        Click="CloseButton_Click" />
+            </StackPanel>
+        </DockPanel>
+    </Grid>
+</Window>

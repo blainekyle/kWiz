@@ -14,12 +14,18 @@ namespace kWiz.Core.Scanning;
 /// </summary>
 public sealed class Win32FallbackScanner
 {
-    private static readonly EnumerationOptions SafeEnumOptions = new()
+    private const uint FileAttrOffline = 0x00001000u;
+    private const uint FileAttrRecallOnOpen = 0x00040000u;
+    private const uint FileAttrPinned = 0x00080000u;
+    private const uint FileAttrRecallOnDataAccess = 0x00400000u;
+
+    // Enumerate reparse point stubs (without recursing into them) and surface UnauthorizedAccessException on locked folders
+    private static readonly EnumerationOptions ProbeEnumOptions = new()
     {
-        IgnoreInaccessible = true,
+        IgnoreInaccessible = false,
         RecurseSubdirectories = false,
         ReturnSpecialDirectories = false,
-        AttributesToSkip = FileAttributes.ReparsePoint
+        AttributesToSkip = 0
     };
 
     public static async Task<FileNode> ScanAsync(
@@ -40,7 +46,8 @@ public sealed class Win32FallbackScanner
                 SizeBytes = fi.Length,
                 AllocatedBytes = AlignToCluster(fi.Length),
                 LastModifiedUtc = fi.LastWriteTimeUtc,
-                Attributes = fi.Attributes
+                Attributes = fi.Attributes,
+                SpecialFlags = ClassifyWin32Item(fi, isDir: false)
             };
         }
 
@@ -111,43 +118,51 @@ public sealed class Win32FallbackScanner
                     {
                         var children = new List<FileNode>();
 
-                        foreach (FileSystemInfo fsi in item.Dir.EnumerateFileSystemInfos("*", SafeEnumOptions))
+                        foreach (FileSystemInfo fsi in item.Dir.EnumerateFileSystemInfos("*", ProbeEnumOptions))
                         {
                             cancellationToken.ThrowIfCancellationRequested();
-
-                            // Double-check reparse point skip
-                            if ((fsi.Attributes & FileAttributes.ReparsePoint) != 0)
-                            {
-                                continue;
-                            }
+                            FileAttributes attrs = fsi.Attributes;
+                            bool isReparse = (attrs & FileAttributes.ReparsePoint) != 0;
 
                             if (fsi is DirectoryInfo subDir)
                             {
+                                NodeSpecialFlags special = ClassifyWin32Item(subDir, isDir: true);
                                 var childDirNode = new FileNode
                                 {
                                     Name = subDir.Name,
                                     Parent = item.Node,
                                     IsDirectory = true,
                                     LastModifiedUtc = SafeGetLastWriteUtc(subDir),
-                                    Attributes = subDir.Attributes
+                                    Attributes = attrs,
+                                    SpecialFlags = special
                                 };
                                 children.Add(childDirNode);
                                 Interlocked.Increment(ref dirsScanned);
-                                Interlocked.Increment(ref pendingWork);
-                                workQueue.Enqueue((subDir, childDirNode));
+
+                                // Never recurse into NTFS junctions or directory symlinks to prevent loops & double counting
+                                if (!isReparse)
+                                {
+                                    Interlocked.Increment(ref pendingWork);
+                                    workQueue.Enqueue((subDir, childDirNode));
+                                }
                             }
                             else if (fsi is FileInfo file)
                             {
-                                long len = SafeGetLength(file);
+                                NodeSpecialFlags special = ClassifyWin32Item(file, isDir: false);
+                                bool isSymlinkFile = (special & NodeSpecialFlags.Symlink) != 0;
+                                long len = isSymlinkFile ? 0 : SafeGetLength(file);
+                                long alloc = (special & NodeSpecialFlags.DehydratedCloud) != 0 ? 0 : AlignToCluster(len);
+
                                 var childFileNode = new FileNode
                                 {
                                     Name = file.Name,
                                     Parent = item.Node,
                                     IsDirectory = false,
                                     SizeBytes = len,
-                                    AllocatedBytes = AlignToCluster(len),
+                                    AllocatedBytes = alloc,
                                     LastModifiedUtc = SafeGetLastWriteUtc(file),
-                                    Attributes = file.Attributes
+                                    Attributes = attrs,
+                                    SpecialFlags = special
                                 };
                                 children.Add(childFileNode);
                                 Interlocked.Increment(ref filesScanned);
@@ -191,9 +206,13 @@ public sealed class Win32FallbackScanner
                     {
                         throw;
                     }
+                    catch (UnauthorizedAccessException)
+                    {
+                        item.Node.SpecialFlags |= NodeSpecialFlags.LockedOrUnenumerated;
+                    }
                     catch
                     {
-                        // Ignore transient directory access race conditions.
+                        item.Node.SpecialFlags |= NodeSpecialFlags.LockedOrUnenumerated;
                     }
                     finally
                     {
@@ -208,6 +227,45 @@ public sealed class Win32FallbackScanner
 
         await Task.WhenAll(workers).ConfigureAwait(false);
         return rootNode;
+    }
+
+    private static NodeSpecialFlags ClassifyWin32Item(FileSystemInfo fsi, bool isDir)
+    {
+        NodeSpecialFlags flags = NodeSpecialFlags.None;
+        uint rawAttrs = (uint)fsi.Attributes;
+
+        if ((rawAttrs & (FileAttrRecallOnDataAccess | FileAttrRecallOnOpen | FileAttrOffline)) != 0)
+        {
+            flags |= NodeSpecialFlags.DehydratedCloud;
+        }
+        else if ((rawAttrs & FileAttrPinned) != 0)
+        {
+            flags |= NodeSpecialFlags.HydratedCloud;
+        }
+
+        if ((fsi.Attributes & FileAttributes.ReparsePoint) != 0 &&
+            (flags & (NodeSpecialFlags.DehydratedCloud | NodeSpecialFlags.HydratedCloud)) == 0)
+        {
+            try
+            {
+                if (fsi.LinkTarget is not null)
+                {
+                    // Distinguish NTFS directory junctions from symbolic links:
+                    // File reparse links are symlinks; directory links default to Junction if volume-local mount point
+                    flags |= isDir ? NodeSpecialFlags.Junction : NodeSpecialFlags.Symlink;
+                }
+                else
+                {
+                    flags |= isDir ? NodeSpecialFlags.Junction : NodeSpecialFlags.HydratedCloud;
+                }
+            }
+            catch
+            {
+                flags |= isDir ? NodeSpecialFlags.Junction : NodeSpecialFlags.LockedOrUnenumerated;
+            }
+        }
+
+        return flags;
     }
 
     private static long SafeGetLength(FileInfo fi)

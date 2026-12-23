@@ -7,6 +7,17 @@ using System.Text.Json.Serialization;
 
 namespace kWiz.Core.Models;
 
+[Flags]
+public enum NodeSpecialFlags : byte
+{
+    None = 0,
+    Junction = 1 << 0,
+    Symlink = 1 << 1,
+    HydratedCloud = 1 << 2,
+    DehydratedCloud = 1 << 3,
+    LockedOrUnenumerated = 1 << 4
+}
+
 public sealed class FileNode : INotifyPropertyChanged
 {
     internal static readonly List<FileNode> SharedEmptyChildren = new(0);
@@ -30,6 +41,8 @@ public sealed class FileNode : INotifyPropertyChanged
     public DateTime LastModifiedUtc { get; set; }
 
     public FileAttributes Attributes { get; set; }
+
+    public NodeSpecialFlags SpecialFlags { get; set; }
 
     /// <summary>
     /// Child nodes list. Leaf files and empty folders share a zero-allocation singleton empty list

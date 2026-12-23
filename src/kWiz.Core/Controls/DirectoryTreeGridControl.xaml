@@ -10,7 +10,47 @@
     </UserControl.Resources>
 
     <Grid Background="#1E293B">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Active Mode Banner (Shown in Duplicates-Only Mode) -->
+        <Border x:Name="DuplicatesModeBanner"
+                Grid.Row="0"
+                Visibility="Collapsed"
+                Background="#0C243D"
+                BorderBrush="#38BDF8"
+                BorderThickness="1,1,1,0"
+                Padding="10,6">
+            <DockPanel>
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                    <Button Content="Auto-Check Extra Copies"
+                            ToolTip="Checks duplicate copies #2..N in every matched group while keeping the first copy unchecked."
+                            Style="{StaticResource KwizButtonStyle}"
+                            Padding="9,3"
+                            FontSize="11.5"
+                            Margin="0,0,8,0"
+                            Click="AutoCheckExtraDuplicates_Click" />
+                    <Button Content="Return to Directory Tree"
+                            Style="{StaticResource KwizPrimaryButtonStyle}"
+                            Padding="10,3"
+                            FontSize="11.5"
+                            Click="ExitDuplicatesMode_Click" />
+                </StackPanel>
+                <TextBlock x:Name="DuplicatesBannerText"
+                           Text="Duplicates-Only View"
+                           Foreground="#E0F2FE"
+                           FontWeight="Bold"
+                           FontSize="12"
+                           VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis" />
+            </DockPanel>
+        </Border>
+
+        <!-- Standard Hierarchical Directory TreeGrid (Extended Multi-Select + Eye View/Filter Header) -->
         <ListView x:Name="TreeListView"
+                  Grid.Row="1"
                   Background="#1E293B"
                   Foreground="#F8FAFC"
                   BorderBrush="#334155"
@@ -19,12 +59,41 @@
                   VirtualizingPanel.IsVirtualizing="True"
                   VirtualizingPanel.VirtualizationMode="Recycling"
                   ScrollViewer.CanContentScroll="True"
-                  SelectionMode="Single"
+                  SelectionMode="Extended"
                   SelectionChanged="TreeListView_SelectionChanged"
-                  MouseDoubleClick="TreeListView_MouseDoubleClick">
+                  MouseDoubleClick="TreeListView_MouseDoubleClick"
+                  PreviewKeyDown="ListView_PreviewKeyDown">
             <ListView.View>
                 <GridView ColumnHeaderContainerStyle="{StaticResource KwizGridViewColumnHeaderStyle}">
-                    <GridViewColumn Header="" Width="34">
+                    <!-- Checkbox Column Header houses ONLY the Eye View/Filter Dropdown Button (never a master Select-All checkbox) -->
+                    <GridViewColumn Width="38">
+                        <GridViewColumn.Header>
+                            <GridViewColumnHeader Padding="0" HorizontalContentAlignment="Center">
+                                <Button x:Name="EyeViewMenuButton"
+                                        Width="30"
+                                        Height="22"
+                                        Background="Transparent"
+                                        BorderThickness="0"
+                                        FocusVisualStyle="{x:Null}"
+                                        Cursor="Hand"
+                                        ToolTip="View Customizations (Sort &amp; Show/Hide Filters)"
+                                        Click="EyeViewMenuButton_Click">
+                                    <Canvas Width="16" Height="12" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                        <Path x:Name="EyeIconOuterPath"
+                                              Stroke="#38BDF8"
+                                              StrokeThickness="1.35"
+                                              Fill="Transparent"
+                                              Data="M 0.8,6 C 3.2,1.8 12.8,1.8 15.2,6 C 12.8,10.2 3.2,10.2 0.8,6 Z" />
+                                        <Ellipse x:Name="EyeIconPupil"
+                                                 Canvas.Left="5.8"
+                                                 Canvas.Top="3.8"
+                                                 Width="4.4"
+                                                 Height="4.4"
+                                                 Fill="#38BDF8" />
+                                    </Canvas>
+                                </Button>
+                            </GridViewColumnHeader>
+                        </GridViewColumn.Header>
                         <GridViewColumn.CellTemplate>
                             <DataTemplate>
                                 <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay}"
@@ -36,7 +105,13 @@
                         </GridViewColumn.CellTemplate>
                     </GridViewColumn>
 
-                    <GridViewColumn Header="File / Directory" Width="340">
+                    <GridViewColumn Width="335">
+                        <GridViewColumn.Header>
+                            <GridViewColumnHeader x:Name="ColHeaderName"
+                                                  Content="File / Directory"
+                                                  Tag="Name"
+                                                  Click="SortableColumnHeader_Click" />
+                        </GridViewColumn.Header>
                         <GridViewColumn.CellTemplate>
                             <DataTemplate>
                                 <StackPanel Orientation="Horizontal" Margin="{Binding IndentMargin}">
@@ -68,7 +143,13 @@
                         </GridViewColumn.CellTemplate>
                     </GridViewColumn>
 
-                    <GridViewColumn Header="% of Parent" Width="125">
+                    <GridViewColumn Width="125">
+                        <GridViewColumn.Header>
+                            <GridViewColumnHeader x:Name="ColHeaderPercent"
+                                                  Content="% of Parent"
+                                                  Tag="PercentOfParent"
+                                                  Click="SortableColumnHeader_Click" />
+                        </GridViewColumn.Header>
                         <GridViewColumn.CellTemplate>
                             <DataTemplate>
                                 <Grid Height="16">
@@ -88,7 +169,13 @@
                         </GridViewColumn.CellTemplate>
                     </GridViewColumn>
 
-                    <GridViewColumn Header="Size" Width="100">
+                    <GridViewColumn Width="100">
+                        <GridViewColumn.Header>
+                            <GridViewColumnHeader x:Name="ColHeaderSize"
+                                                  Content="Size ▾"
+                                                  Tag="Size"
+                                                  Click="SortableColumnHeader_Click" />
+                        </GridViewColumn.Header>
                         <GridViewColumn.CellTemplate>
                             <DataTemplate>
                                 <TextBlock Text="{Binding SizeText}"
@@ -98,7 +185,13 @@
                         </GridViewColumn.CellTemplate>
                     </GridViewColumn>
 
-                    <GridViewColumn Header="Allocated" Width="100">
+                    <GridViewColumn Width="100">
+                        <GridViewColumn.Header>
+                            <GridViewColumnHeader x:Name="ColHeaderAllocated"
+                                                  Content="Allocated"
+                                                  Tag="Allocated"
+                                                  Click="SortableColumnHeader_Click" />
+                        </GridViewColumn.Header>
                         <GridViewColumn.CellTemplate>
                             <DataTemplate>
                                 <TextBlock Text="{Binding AllocatedText}"
@@ -108,7 +201,13 @@
                         </GridViewColumn.CellTemplate>
                     </GridViewColumn>
 
-                    <GridViewColumn Header="Files" Width="80">
+                    <GridViewColumn Width="80">
+                        <GridViewColumn.Header>
+                            <GridViewColumnHeader x:Name="ColHeaderFiles"
+                                                  Content="Files"
+                                                  Tag="FileCount"
+                                                  Click="SortableColumnHeader_Click" />
+                        </GridViewColumn.Header>
                         <GridViewColumn.CellTemplate>
                             <DataTemplate>
                                 <TextBlock Text="{Binding FileCountText}"
@@ -118,12 +217,127 @@
                         </GridViewColumn.CellTemplate>
                     </GridViewColumn>
 
-                    <GridViewColumn Header="Folders" Width="72">
+                    <GridViewColumn Width="74">
+                        <GridViewColumn.Header>
+                            <GridViewColumnHeader x:Name="ColHeaderFolders"
+                                                  Content="Folders"
+                                                  Tag="DirectoryCount"
+                                                  Click="SortableColumnHeader_Click" />
+                        </GridViewColumn.Header>
                         <GridViewColumn.CellTemplate>
                             <DataTemplate>
                                 <TextBlock Text="{Binding DirectoryCountText}"
                                            HorizontalAlignment="Right"
                                            Foreground="#CBD5E1" />
+                            </DataTemplate>
+                        </GridViewColumn.CellTemplate>
+                    </GridViewColumn>
+
+                    <GridViewColumn Width="135">
+                        <GridViewColumn.Header>
+                            <GridViewColumnHeader x:Name="ColHeaderModified"
+                                                  Content="Modified"
+                                                  Tag="LastModified"
+                                                  Click="SortableColumnHeader_Click" />
+                        </GridViewColumn.Header>
+                        <GridViewColumn.CellTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding ModifiedText}"
+                                           Foreground="#CBD5E1"
+                                           FontSize="11.5" />
+                            </DataTemplate>
+                        </GridViewColumn.CellTemplate>
+                    </GridViewColumn>
+                </GridView>
+            </ListView.View>
+        </ListView>
+
+        <!-- Paired Duplicates-Only View (Ordered by Size with Full Directories Beside Matched Pairs) -->
+        <ListView x:Name="DuplicatesListView"
+                  Grid.Row="1"
+                  Visibility="Collapsed"
+                  Background="#1E293B"
+                  Foreground="#F8FAFC"
+                  BorderBrush="#38BDF8"
+                  BorderThickness="1"
+                  ItemContainerStyle="{StaticResource KwizGridViewItemStyle}"
+                  VirtualizingPanel.IsVirtualizing="True"
+                  VirtualizingPanel.VirtualizationMode="Recycling"
+                  ScrollViewer.CanContentScroll="True"
+                  SelectionMode="Extended"
+                  SelectionChanged="DuplicatesListView_SelectionChanged"
+                  MouseDoubleClick="DuplicatesListView_MouseDoubleClick"
+                  PreviewKeyDown="ListView_PreviewKeyDown">
+            <ListView.View>
+                <GridView ColumnHeaderContainerStyle="{StaticResource KwizGridViewColumnHeaderStyle}">
+                    <GridViewColumn Header="" Width="38">
+                        <GridViewColumn.CellTemplate>
+                            <DataTemplate>
+                                <CheckBox IsChecked="{Binding IsChecked, Mode=TwoWay}"
+                                          Click="DuplicateRowCheckBox_Click"
+                                          FocusVisualStyle="{x:Null}"
+                                          HorizontalAlignment="Center"
+                                          VerticalAlignment="Center" />
+                            </DataTemplate>
+                        </GridViewColumn.CellTemplate>
+                    </GridViewColumn>
+
+                    <GridViewColumn Header="Matched Duplicate File" Width="230">
+                        <GridViewColumn.CellTemplate>
+                            <DataTemplate>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{Binding PairBracketGlyph}"
+                                               Foreground="{Binding PairAccentBrush}"
+                                               FontFamily="Consolas"
+                                               FontWeight="Bold"
+                                               FontSize="13.5"
+                                               Margin="2,0,6,0"
+                                               VerticalAlignment="Center" />
+                                    <Border Width="10"
+                                            Height="10"
+                                            CornerRadius="2"
+                                            Background="{Binding BadgeBrush}"
+                                            Margin="0,0,6,0"
+                                            VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding Name}"
+                                               FontWeight="SemiBold"
+                                               VerticalAlignment="Center"
+                                               TextTrimming="CharacterEllipsis"
+                                               ToolTip="{Binding FullPath}" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </GridViewColumn.CellTemplate>
+                    </GridViewColumn>
+
+                    <GridViewColumn Header="Full Directory" Width="400">
+                        <GridViewColumn.CellTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding ParentDirectoryPath}"
+                                           Foreground="#E2E8F0"
+                                           VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis"
+                                           ToolTip="{Binding FullPath}" />
+                            </DataTemplate>
+                        </GridViewColumn.CellTemplate>
+                    </GridViewColumn>
+
+                    <GridViewColumn Header="Size ▾" Width="100">
+                        <GridViewColumn.CellTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding SizeText}"
+                                           HorizontalAlignment="Right"
+                                           FontWeight="SemiBold" />
+                            </DataTemplate>
+                        </GridViewColumn.CellTemplate>
+                    </GridViewColumn>
+
+                    <GridViewColumn Header="Match Pair / Hash" Width="135">
+                        <GridViewColumn.CellTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding PairSummaryText}"
+                                           Foreground="{Binding PairAccentBrush}"
+                                           FontSize="11.5"
+                                           VerticalAlignment="Center" />
                             </DataTemplate>
                         </GridViewColumn.CellTemplate>
                     </GridViewColumn>
@@ -140,5 +354,23 @@
                 </GridView>
             </ListView.View>
         </ListView>
+
+        <!-- Eye View Customizations Popup (Sort Options + Separated Show/Hide Filters) -->
+        <Popup x:Name="EyeViewMenuPopup"
+               PlacementTarget="{Binding ElementName=EyeViewMenuButton}"
+               Placement="Bottom"
+               HorizontalOffset="0"
+               VerticalOffset="3"
+               StaysOpen="False"
+               AllowsTransparency="True">
+            <Border Width="300"
+                    Background="#1E293B"
+                    BorderBrush="#38BDF8"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="6">
+                <StackPanel x:Name="EyeMenuItemsHost" />
+            </Border>
+        </Popup>
     </Grid>
 </UserControl>

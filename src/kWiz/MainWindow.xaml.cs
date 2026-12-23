@@ -23,6 +23,7 @@ public partial class MainWindow : Window
 {
     private readonly CommandLineOptions _startupOptions;
     private readonly DiskScannerService _scanner = new();
+    private readonly FastDuplicateScanner _duplicateScanner = new();
     private readonly TrayProgressService _trayService = new("kWiz");
     private readonly NodeContextMenuController _contextMenu;
     private CancellationTokenSource? _activeCts;
@@ -185,6 +186,11 @@ public partial class MainWindow : Window
             _contextMenu.ShowForNode(node, TreeGrid);
         };
 
+        TreeGrid.DuplicatesModeChanged += (_, isDup) =>
+        {
+            FindDuplicatesButtonLabel.Text = isDup ? "Rescan Duplicates" : "Duplicates";
+        };
+
         Treemap.NodeRightClicked += (_, node) =>
         {
             _contextMenu.ShowForNode(node, Treemap);
@@ -253,20 +259,26 @@ public partial class MainWindow : Window
         });
 
         bool canDelete = probe.ExistsOnDisk && !probe.IsRootVolumeOrScanRoot && _activeCts is null;
+        IReadOnlyList<FileNode> multi = TreeGrid.GetMultiSelectedNodes();
+        IReadOnlyList<FileNode> effectiveTargets = (multi.Count > 1 && multi.Contains(dir))
+            ? StandardFileActionService.DeduplicateTopLevelTargets(multi)
+            : new[] { dir };
+        string targetNoun = effectiveTargets.Count > 1 ? $"{effectiveTargets.Count} Selected Items" : "Folder";
+
         list.Add(new ContextFlyoutOption
         {
-            Label = "Move Folder to Recycle Bin...",
+            Label = $"Move {targetNoun} to Recycle Bin...",
             IsEnabled = canDelete,
             InsertSeparatorBefore = true,
-            Execute = () => _ = PromptAndRecycleTargetsAsync(new[] { dir })
+            Execute = () => _ = PromptAndRecycleTargetsAsync(effectiveTargets)
         });
 
         list.Add(new ContextFlyoutOption
         {
-            Label = "Permanent Delete Folder...",
+            Label = $"Permanent Delete {targetNoun}...",
             IsEnabled = canDelete,
             IsDanger = true,
-            Execute = () => _ = PromptAndPermanentDeleteTargetsAsync(new[] { dir })
+            Execute = () => _ = PromptAndPermanentDeleteTargetsAsync(effectiveTargets)
         });
 
         return list;
@@ -284,9 +296,8 @@ public partial class MainWindow : Window
 
     private void UpdateCheckedSummary()
     {
-        IReadOnlyList<FileNode> checkedNodes = TreeGrid.GetCheckedNodes();
-        long totalBytes = checkedNodes.Sum(n => n.SizeBytes);
-        SelectionSummaryText.Text = $"Checked: {checkedNodes.Count:N0} item(s) ({ByteFormatter.FormatBytes(totalBytes)})";
+        var (count, totalBytes, prefix) = TreeGrid.GetSelectionSummary();
+        SelectionSummaryText.Text = $"{prefix}: {count:N0} item(s) ({ByteFormatter.FormatBytes(totalBytes)})";
         Treemap.InvalidateVisual();
     }
 
@@ -413,23 +424,12 @@ public partial class MainWindow : Window
 
     private IReadOnlyList<FileNode> ResolveActionTargets()
     {
-        IReadOnlyList<FileNode> checkedItems = TreeGrid.GetCheckedNodes();
-        if (checkedItems.Count > 0)
-        {
-            return checkedItems;
-        }
-
-        if (TreeGrid.SelectedNode is not null)
-        {
-            return new[] { TreeGrid.SelectedNode };
-        }
-
-        return Array.Empty<FileNode>();
+        return TreeGrid.GetActionTargets();
     }
 
     private void OpenExplorer_Click(object sender, RoutedEventArgs e)
     {
-        FileNode? node = TreeGrid.SelectedNode ?? TreeGrid.GetCheckedNodes().FirstOrDefault();
+        FileNode? node = TreeGrid.SelectedNode ?? TreeGrid.GetActionTargets().FirstOrDefault();
         if (node is null)
         {
             MessageBox.Show("Select a file or folder first.", "kWiz", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -442,16 +442,84 @@ public partial class MainWindow : Window
     private void CopyPath_Click(object sender, RoutedEventArgs e)
     {
         _contextMenu.Close();
-        FileNode? node = TreeGrid.SelectedNode ?? TreeGrid.GetCheckedNodes().FirstOrDefault();
-        if (node is null)
+        IReadOnlyList<FileNode> targets = TreeGrid.GetActionTargets();
+        if (targets.Count == 0)
         {
             return;
         }
 
-        bool copied = StandardFileActionService.CopyPathToClipboard(node);
+        string payload = targets.Count == 1
+            ? targets[0].FullPath
+            : string.Join(Environment.NewLine, targets.Select(t => t.FullPath));
+
+        bool copied = SafeClipboardService.TryCopyText(payload);
         StatusTextBlock.Text = copied
-            ? $"Copied path: {node.FullPath}"
+            ? (targets.Count == 1 ? $"Copied path: {payload}" : $"Copied {targets.Count:N0} paths to clipboard.")
             : "Clipboard was temporarily busy in another application; please try again.";
+    }
+
+    private async void FindDuplicates_Click(object sender, RoutedEventArgs e)
+    {
+        _contextMenu.Close();
+        if (_currentScan is null)
+        {
+            MessageBox.Show(this, "Scan a drive or folder first before searching for duplicates.", "kWiz Duplicate Finder", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        if (_activeCts is not null)
+        {
+            return;
+        }
+
+        _activeCts = new CancellationTokenSource();
+        SetBusyUi(true, "Scanning for duplicate files...");
+
+        try
+        {
+            var progress = new Progress<ScanProgress>(p =>
+            {
+                if (p.PercentComplete.HasValue)
+                {
+                    OperationProgressBar.IsIndeterminate = false;
+                    OperationProgressBar.Value = p.PercentComplete.Value;
+                }
+                else
+                {
+                    OperationProgressBar.IsIndeterminate = true;
+                }
+
+                StatusTextBlock.Text = $"[{p.EngineName}] {p.Phase} — {p.CurrentItem}";
+            });
+
+            IReadOnlyList<DuplicateFileGroup> groups = await _duplicateScanner.ScanDuplicatesAsync(
+                _currentScan.Root,
+                TreeGrid.FilterSettings,
+                ThrottleSelector.SelectedThrottle,
+                progress,
+                _activeCts.Token);
+
+            TreeGrid.EnterDuplicatesMode(groups);
+            long reclaimable = groups.Sum(g => g.ReclaimableBytes);
+            StatusTextBlock.Text = groups.Count > 0
+                ? $"Found {groups.Count:N0} duplicate file group(s) ({ByteFormatter.FormatBytes(reclaimable)} reclaimable). Switched to Duplicates-Only view."
+                : "No duplicate files found in the active scan.";
+        }
+        catch (OperationCanceledException)
+        {
+            StatusTextBlock.Text = "Duplicate scan cancelled.";
+        }
+        catch (Exception ex)
+        {
+            StatusTextBlock.Text = $"Duplicate scan error: {ex.Message}";
+            MessageBox.Show(this, ex.Message, "Duplicate Scan Error", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        finally
+        {
+            SetBusyUi(false);
+            _activeCts?.Dispose();
+            _activeCts = null;
+        }
     }
 
     private void ClearChecked_Click(object sender, RoutedEventArgs e)
@@ -794,6 +862,16 @@ public partial class MainWindow : Window
         ExportCsv_Click(sender, e);
     }
 
+    private void MenuCompareSnapshots_Click(object sender, RoutedEventArgs e)
+    {
+        SnapshotMenuPopup.IsOpen = false;
+        var diffWindow = new SnapshotDiffWindow(_currentScan)
+        {
+            Owner = this
+        };
+        diffWindow.ShowDialog();
+    }
+
     private void MinimizeWindow_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
     private void MaximizeWindow_Click(object sender, RoutedEventArgs e) => WindowChromeHelper.ToggleMaximize(this);
     private void CloseWindow_Click(object sender, RoutedEventArgs e) => Close();
@@ -801,6 +879,7 @@ public partial class MainWindow : Window
     private void SetBusyUi(bool busy, string? message = null)
     {
         ScanButton.IsEnabled = !busy;
+        FindDuplicatesButton.IsEnabled = !busy;
         RecycleButton.IsEnabled = !busy;
         PermanentDeleteButton.IsEnabled = !busy;
         CancelScanButton.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;

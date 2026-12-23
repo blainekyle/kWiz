@@ -34,7 +34,19 @@ public sealed class NtfsMftScanner
     private const uint AttrAttributeList = 0x20;
     private const uint AttrFileName = 0x30;
     private const uint AttrData = 0x80;
+    private const uint AttrReparsePoint = 0xC0;
     private const uint AttrEnd = 0xFFFFFFFF;
+
+    private const uint IoReparseTagMountPoint = 0xA0000003u;
+    private const uint IoReparseTagSymlink = 0xA000000Cu;
+    private const uint IoReparseTagCloudMask = 0xFFFF0FFFu;
+    private const uint IoReparseTagCloudBase = 0x9000001Au;
+
+    private const uint FileAttrOffline = 0x00001000u;
+    private const uint FileAttrEncrypted = 0x00004000u;
+    private const uint FileAttrRecallOnOpen = 0x00040000u;
+    private const uint FileAttrPinned = 0x00080000u;
+    private const uint FileAttrRecallOnDataAccess = 0x00400000u;
 
     // Paged flat struct table parameters: 65,536 records per page (~3.1 MB per page)
     private const int PageShift = 16;
@@ -87,6 +99,7 @@ public sealed class NtfsMftScanner
         public uint DosAttributes;
         public byte Flags;
         public byte BestNameRank;
+        public NodeSpecialFlags SpecialFlags;
     }
 
     private struct ExtensionRecordPatch
@@ -103,6 +116,7 @@ public sealed class NtfsMftScanner
         public long LastWriteFileTime;
         public uint DosAttributes;
         public bool HasStdInfo;
+        public uint ReparseTag;
     }
 
     public static bool TryScan(
@@ -752,6 +766,7 @@ public sealed class NtfsMftScanner
             bool hasStdInfo = false;
             long stdLastWriteTime = 0;
             uint stdDosAttrs = 0;
+            uint reparseTag = 0;
 
             int attrOffset = *(ushort*)(rec + 20);
             while (attrOffset + 24 <= recordSize)
@@ -860,6 +875,15 @@ public sealed class NtfsMftScanner
                         }
                     }
                 }
+                else if (attrType == AttrReparsePoint && nonResident == 0)
+                {
+                    uint valLen = *(uint*)(attr + 16);
+                    ushort valOff = *(ushort*)(attr + 20);
+                    if (valLen >= 4 && valOff + 4 <= attrLen)
+                    {
+                        reparseTag = *(uint*)(attr + valOff);
+                    }
+                }
 
                 attrOffset += (int)attrLen;
             }
@@ -884,7 +908,8 @@ public sealed class NtfsMftScanner
                     FallbackFnAllocatedSize = fallbackFnAllocated,
                     LastWriteFileTime = hasStdInfo ? stdLastWriteTime : fallbackFnModTime,
                     DosAttributes = stdDosAttrs,
-                    HasStdInfo = hasStdInfo
+                    HasStdInfo = hasStdInfo,
+                    ReparseTag = reparseTag
                 });
                 continue;
             }
@@ -937,7 +962,71 @@ public sealed class NtfsMftScanner
             slot.DosAttributes = stdDosAttrs;
             slot.Flags = entryFlags;
             slot.BestNameRank = bestNameRank;
+            slot.SpecialFlags = ClassifySpecialFlags(isDir, bestParentIndex, decodedName, stdDosAttrs, reparseTag, finalLogical, finalAllocated);
         }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static NodeSpecialFlags ClassifySpecialFlags(
+        bool isDir,
+        uint parentIndex,
+        string? name,
+        uint dosAttrs,
+        uint reparseTag,
+        long logicalSize,
+        long allocatedSize)
+    {
+        NodeSpecialFlags flags = NodeSpecialFlags.None;
+
+        if (reparseTag == IoReparseTagMountPoint)
+        {
+            flags |= NodeSpecialFlags.Junction;
+        }
+        else if (reparseTag == IoReparseTagSymlink)
+        {
+            flags |= NodeSpecialFlags.Symlink;
+        }
+
+        bool isCloudTag = (reparseTag & IoReparseTagCloudMask) == IoReparseTagCloudBase;
+        bool isDehydratedAttr = (dosAttrs & (FileAttrRecallOnDataAccess | FileAttrRecallOnOpen | FileAttrOffline)) != 0;
+
+        if (isDehydratedAttr || (isCloudTag && !isDir && logicalSize > 0 && allocatedSize == 0))
+        {
+            flags |= NodeSpecialFlags.DehydratedCloud;
+        }
+        else if (isCloudTag || (dosAttrs & FileAttrPinned) != 0)
+        {
+            flags |= NodeSpecialFlags.HydratedCloud;
+        }
+
+        if ((dosAttrs & FileAttrEncrypted) != 0)
+        {
+            flags |= NodeSpecialFlags.LockedOrUnenumerated;
+        }
+        else if (name is not null)
+        {
+            if (parentIndex == NtfsRootRecordIndex)
+            {
+                if (string.Equals(name, "System Volume Information", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(name, "Recovery", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(name, "Config.Msi", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(name, "pagefile.sys", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(name, "hiberfil.sys", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(name, "swapfile.sys", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(name, "DumpStack.log.tmp", StringComparison.OrdinalIgnoreCase))
+                {
+                    flags |= NodeSpecialFlags.LockedOrUnenumerated;
+                }
+            }
+            else if (!isDir &&
+                     (string.Equals(name, "NTUSER.DAT", StringComparison.OrdinalIgnoreCase) ||
+                      string.Equals(name, "UsrClass.dat", StringComparison.OrdinalIgnoreCase)))
+            {
+                flags |= NodeSpecialFlags.LockedOrUnenumerated;
+            }
+        }
+
+        return flags;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -1039,6 +1128,19 @@ public sealed class NtfsMftScanner
             if (patch.HasStdInfo && baseEntry.DosAttributes == 0)
             {
                 baseEntry.DosAttributes = patch.DosAttributes;
+            }
+
+            if (patch.ReparseTag != 0)
+            {
+                bool isDir = (baseEntry.Flags & EntryFlagIsDir) != 0;
+                baseEntry.SpecialFlags |= ClassifySpecialFlags(
+                    isDir,
+                    baseEntry.ParentIndex,
+                    baseEntry.Name,
+                    baseEntry.DosAttributes,
+                    patch.ReparseTag,
+                    baseEntry.LogicalSize,
+                    baseEntry.AllocatedSize);
             }
         }
     }
@@ -1172,7 +1274,8 @@ public sealed class NtfsMftScanner
                     SizeBytes = isDir ? 0 : Math.Max(0, entry.LogicalSize),
                     AllocatedBytes = isDir ? 0 : Math.Max(0, entry.AllocatedSize),
                     LastModifiedUtc = modUtc,
-                    Attributes = attrs
+                    Attributes = attrs,
+                    SpecialFlags = entry.SpecialFlags
                 };
 
                 if (isDir && entry.ChildCount > 0)

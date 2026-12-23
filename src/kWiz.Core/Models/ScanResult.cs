@@ -28,6 +28,7 @@ public sealed class ScanMetadata
 {
     public string TargetPath { get; set; } = string.Empty;
     public string HostName { get; set; } = Environment.MachineName;
+    public string CapturedBy { get; set; } = $"{Environment.UserDomainName}\\{Environment.UserName}";
     public string EngineUsed { get; set; } = string.Empty;
     public DateTime CapturedAtUtc { get; set; } = DateTime.UtcNow;
     public double ScanDurationSeconds { get; set; }

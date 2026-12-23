@@ -1,3 +1,5 @@
+![kWiz Logo](docs/kwiz.svg)
+
 # kWiz
 
 **`kWiz`** is a fast, open-source Windows disk space analyzer, duplicate finder, and storage snapshot diff tool.

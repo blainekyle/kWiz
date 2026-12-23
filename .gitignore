@@ -33,3 +33,10 @@ Thumbs.db
 Desktop.ini
 *.tmp
 *.bak
+*.old
+
+# Local scan snapshots & exported inventories
+*.json.gz
+snapshots/
+*_inventory.csv
+inventory.csv

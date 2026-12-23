@@ -11,6 +11,7 @@
     <RootNamespace>kWiz.Core</RootNamespace>
     <AssemblyName>kWiz.Core</AssemblyName>
     <Version Condition="'$(Version)' == ''">1.0.0.0</Version>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <Description>High-speed NTFS $MFT and multi-threaded Win32 disk space analysis engine and WPF controls.</Description>
   </PropertyGroup>
 

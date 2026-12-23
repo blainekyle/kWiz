@@ -245,13 +245,11 @@ public sealed class TrayProgressService : IDisposable
             }
             else
             {
-                using var accentPen = new Pen(Color.FromArgb(56, 189, 248), 3.5f);
-                g.DrawArc(accentPen, 3, 3, 25, 25, -45f, 220f);
+                using var accentPen = new Pen(Color.FromArgb(56, 189, 248), 2.2f);
+                g.DrawEllipse(accentPen, 3, 3, 25, 25);
 
-                using var font = new Font("Segoe UI", 9.5f, FontStyle.Bold, GraphicsUnit.Point);
-                using var textBrush = new SolidBrush(Color.FromArgb(56, 189, 248));
-                SizeF size = g.MeasureString("k", font);
-                g.DrawString("k", font, textBrush, (32 - size.Width) / 2f, (32 - size.Height) / 2f);
+                // Draw the geometric kWiz treemap-K brand mark centered inside the 32x32 tray badge
+                DrawBrandMark(g, new RectangleF(8.5f, 7.5f, 15.0f, 16.8f), Color.FromArgb(56, 189, 248));
             }
         }
 
@@ -262,6 +260,45 @@ public sealed class TrayProgressService : IDisposable
         ReleasePreviousIcon();
         _currentCustomIcon = newIcon;
         _currentHIcon = newHIcon;
+    }
+
+    private static void DrawBrandMark(Graphics g, RectangleF bounds, Color color)
+    {
+        const float svgW = 838.5f;
+        const float svgH = 937.22f;
+        float scale = Math.Min(bounds.Width / svgW, bounds.Height / svgH);
+        float ox = bounds.X + (bounds.Width - svgW * scale) * 0.5f;
+        float oy = bounds.Y + (bounds.Height - svgH * scale) * 0.5f;
+
+        PointF Pt(float x, float y) => new(ox + x * scale, oy + y * scale);
+
+        using var brush = new SolidBrush(color);
+        g.FillPolygon(brush, new[]
+        {
+            Pt(289.3f, 329.03f), Pt(586.08f, 56.69f), Pt(205.68f, 56.69f), Pt(205.68f, 252.3f)
+        });
+        g.FillPolygon(brush, new[]
+        {
+            Pt(838.5f, 241.44f), Pt(688.96f, 241.44f), Pt(587.66f, 334.4f),
+            Pt(587.66f, 602.82f), Pt(688.29f, 695.16f), Pt(838.5f, 695.16f)
+        });
+        g.FillPolygon(brush, new[]
+        {
+            Pt(384.78f, 241.44f), Pt(384.78f, 606.35f), Pt(587.66f, 606.35f), Pt(587.66f, 602.82f),
+            Pt(441.4f, 468.61f), Pt(587.66f, 334.4f), Pt(587.66f, 241.44f)
+        });
+        g.FillPolygon(brush, new[]
+        {
+            Pt(587.66f, 241.44f), Pt(688.96f, 241.44f), Pt(786.92f, 151.55f),
+            Pt(647.86f, 0f), Pt(586.08f, 56.69f), Pt(587.66f, 56.69f)
+        });
+        g.FillPolygon(brush, new[]
+        {
+            Pt(384.78f, 606.35f), Pt(38f, 606.35f), Pt(38f, 56.69f), Pt(205.68f, 56.69f),
+            Pt(205.68f, 15.19f), Pt(0f, 15.19f), Pt(0f, 911.78f), Pt(205.68f, 911.78f),
+            Pt(205.68f, 684.91f), Pt(289.3f, 608.19f), Pt(647.86f, 937.22f), Pt(786.92f, 785.67f),
+            Pt(688.29f, 695.16f), Pt(384.78f, 695.16f)
+        });
     }
 
     private void ReleasePreviousIcon()

@@ -7,7 +7,13 @@
 
 .PARAMETER SelfContained
     Bundles the .NET Windows Desktop runtime into a zero-dependency single-file win-x64 executable.
-    When omitted, produces a lightweight framework-dependent single-file executable.
+    When omitted (and -ReleaseAssets is not set), produces a lightweight framework-dependent single-file executable.
+
+.PARAMETER ReleaseAssets
+    Produces BOTH distinct GitHub Release binaries side-by-side in OutputDir without filename collision:
+      - kWiz-win-x64.exe               (lightweight framework-dependent single-file executable)
+      - kWiz-win-x64-selfcontained.exe (zero-dependency standalone single-file executable)
+      - checksums.sha256               (combined SHA-256 manifest)
 
 .PARAMETER OutputDir
     Target output folder (defaults to ./dist relative to repository root).
@@ -21,6 +27,8 @@ param(
     [string]$Configuration = 'Release',
 
     [switch]$SelfContained,
+
+    [switch]$ReleaseAssets,
 
     [string]$OutputDir = './dist',
 
@@ -60,10 +68,7 @@ if (Test-Path $ResolvedOut) {
         }
     }
 }
-if (Test-Path $StagingDir) {
-    Remove-Item -Path $StagingDir -Recurse -Force
-}
-New-Item -ItemType Directory -Path $StagingDir -Force | Out-Null
+New-Item -ItemType Directory -Path $ResolvedOut -Force | Out-Null
 
 $VersionArgs = @()
 $StampedVersion = '1.0.0.0'
@@ -82,37 +87,58 @@ if ($StampVersion) {
     Write-Host "[kWiz] Version stamp enabled: $StampedVersion" -ForegroundColor Cyan
 }
 
-$ScValue = if ($SelfContained.IsPresent) { 'true' } else { 'false' }
-$PublishArgs = @(
-    'publish',
-    $ProjectFile,
-    '-c', $Configuration,
-    '-r', 'win-x64',
-    '--self-contained', $ScValue,
-    '-p:PublishSingleFile=true',
-    '-p:DebugType=none',
-    '-p:DebugSymbols=false',
-    '-o', $StagingDir
-)
+function Invoke-KwizPublish {
+    param(
+        [bool]$IsSelfContained,
+        [string]$TargetExeName
+    )
 
-if ($SelfContained.IsPresent) {
-    $PublishArgs += '-p:IncludeNativeLibrariesForSelfExtract=true'
-    $PublishArgs += '-p:EnableCompressionInSingleFile=true'
+    if (Test-Path $StagingDir) {
+        Remove-Item -Path $StagingDir -Recurse -Force
+    }
+    New-Item -ItemType Directory -Path $StagingDir -Force | Out-Null
+
+    $ScValue = if ($IsSelfContained) { 'true' } else { 'false' }
+    $PublishArgs = @(
+        'publish',
+        $ProjectFile,
+        '-c', $Configuration,
+        '-r', 'win-x64',
+        '--self-contained', $ScValue,
+        '-p:PublishSingleFile=true',
+        '-p:DebugType=none',
+        '-p:DebugSymbols=false',
+        '-o', $StagingDir
+    )
+
+    if ($IsSelfContained) {
+        $PublishArgs += '-p:IncludeNativeLibrariesForSelfExtract=true'
+        $PublishArgs += '-p:EnableCompressionInSingleFile=true'
+    }
+
+    $PublishArgs += $VersionArgs
+
+    Write-Host "[kWiz] Publishing $TargetExeName ($Configuration, win-x64, SelfContained=$ScValue)..." -ForegroundColor Cyan
+    & dotnet @PublishArgs
+    if ($LASTEXITCODE -ne 0) {
+        throw "dotnet publish failed with exit code $LASTEXITCODE."
+    }
+
+    $BuiltExe = Join-Path $StagingDir 'kWiz.exe'
+    if (-not (Test-Path $BuiltExe)) {
+        throw "Expected published binary not found at '$BuiltExe'."
+    }
+
+    Copy-Item -Path $BuiltExe -Destination (Join-Path $ResolvedOut $TargetExeName) -Force
+    Remove-Item -Path $StagingDir -Recurse -Force
 }
 
-$PublishArgs += $VersionArgs
-
-Write-Host "[kWiz] Publishing ($Configuration, win-x64, SelfContained=$ScValue)..." -ForegroundColor Cyan
-& dotnet @PublishArgs
-if ($LASTEXITCODE -ne 0) {
-    throw "dotnet publish failed with exit code $LASTEXITCODE."
+if ($ReleaseAssets.IsPresent) {
+    Invoke-KwizPublish -IsSelfContained $false -TargetExeName 'kWiz-win-x64.exe'
+    Invoke-KwizPublish -IsSelfContained $true  -TargetExeName 'kWiz-win-x64-selfcontained.exe'
+} else {
+    Invoke-KwizPublish -IsSelfContained $SelfContained.IsPresent -TargetExeName 'kWiz.exe'
 }
-
-# Copy deliverables from staging into clean dist root
-Get-ChildItem -Path $StagingDir -File | ForEach-Object {
-    Copy-Item -Path $_.FullName -Destination (Join-Path $ResolvedOut $_.Name) -Force
-}
-Remove-Item -Path $StagingDir -Recurse -Force
 
 # Generate SHA-256 checksum manifest
 $ChecksumFile = Join-Path $ResolvedOut 'checksums.sha256'
